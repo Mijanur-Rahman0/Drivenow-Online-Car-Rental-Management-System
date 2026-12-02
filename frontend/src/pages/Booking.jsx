@@ -15,7 +15,12 @@ export default function Booking() {
   const toast = useToast();
   const redirected = useRef(false);
 
-  const { data: car, error } = useAsync(() => api.car(carId), [carId]);
+  const { data, error } = useAsync(
+    () => Promise.all([api.car(carId), api.routes().catch(() => [])]),
+    [carId],
+  );
+  const car = data?.[0];
+  const routes = data?.[1] || [];
 
   const [preset, setPreset] = useState(1);          // 1 | 2 | 3 | 7 | 'custom'
   const [customDays, setCustomDays] = useState('');
@@ -106,8 +111,28 @@ export default function Booking() {
             <div className="mb-6">
               {car.allow_custom_route ? (
                 <>
-                  <label htmlFor="customRoute" className="label">Custom Route</label>
-                  <input id="customRoute" className="input" maxLength={150} placeholder="Enter your route" value={customRoute} onChange={(e) => setCustomRoute(e.target.value)} />
+                  <label htmlFor="routePreset" className="label">Select Route or Enter Custom Route</label>
+                  <select
+                    id="routePreset"
+                    className="input mb-3"
+                    value={routes.some((r) => r.value === customRoute) ? customRoute : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setCustomRoute(e.target.value);
+                    }}
+                  >
+                    <option value="">-- Choose an existing route (or type custom below) --</option>
+                    {routes.map((r) => (
+                      <option key={r.value} value={r.value}>{r.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    id="customRoute"
+                    className="input"
+                    maxLength={150}
+                    placeholder="Or type your custom route (e.g. Dhaka → Cox's Bazar)"
+                    value={customRoute}
+                    onChange={(e) => setCustomRoute(e.target.value)}
+                  />
                 </>
               ) : (
                 <>

@@ -11,10 +11,10 @@ export const api = {
   logout: () => request('/auth/logout/', { method: 'POST' }),
   me: () => request('/auth/me/'),
 
-  // public
-  cars: () => request('/cars/', { auth: false }),
-  car: (id) => request(`/cars/${id}/`, { auth: false }),
-  routes: () => request('/routes/', { auth: false }),
+  // public (cached briefly for instant navigation)
+  cars: () => request('/cars/', { auth: false, cacheTtl: 30000 }),
+  car: (id) => request(`/cars/${id}/`, { auth: false, cacheTtl: 15000 }),
+  routes: () => request('/routes/', { auth: false, cacheTtl: 60000 }),
 
   // logged-in user
   bookings: () => request('/bookings/'),

@@ -30,38 +30,69 @@ export class ApiError extends Error {
   }
 }
 
+const _cache = new Map();
+const _inflight = new Map();
+
+export function clearApiCache() {
+  _cache.clear();
+}
+
 /**
  * request('/cars/')
  * request('/auth/login/', { method: 'POST', json: {...}, auth: false })
  * request('/admin/cars/', { method: 'POST', form: FormData })
  */
-export async function request(path, { method = 'GET', json, form, auth = true } = {}) {
-  const headers = { Accept: 'application/json' };
-  if (auth && session.token) headers.Authorization = `Token ${session.token}`;
+export async function request(path, { method = 'GET', json, form, auth = true, cacheTtl = 0 } = {}) {
+  const isGet = method === 'GET';
+  const cacheKey = isGet ? `${auth ? session.token || 'anon' : 'pub'}:${path}` : null;
 
-  let body;
-  if (form) body = form;
-  else if (json !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(json);
+  if (isGet && cacheTtl > 0) {
+    const hit = _cache.get(cacheKey);
+    if (hit && Date.now() < hit.expires) return hit.data;
+    if (_inflight.has(cacheKey)) return _inflight.get(cacheKey);
   }
 
-  let res;
-  try {
-    res = await fetch(API_BASE + path, { method, headers, body });
-  } catch {
-    throw new ApiError(`Cannot reach the server. Is the backend running at ${API_BASE} ?`, 0);
-  }
+  const run = async () => {
+    const headers = { Accept: 'application/json' };
+    if (auth && session.token) headers.Authorization = `Token ${session.token}`;
 
-  let data = null;
-  try { data = await res.json(); } catch { /* empty body */ }
-
-  if (!res.ok) {
-    if (res.status === 401 && auth) {
-      session.clear();
-      window.dispatchEvent(new Event('dn:unauthorized'));   // AuthContext listens to this
+    let body;
+    if (form) body = form;
+    else if (json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(json);
     }
-    throw new ApiError(data?.detail || `Request failed (${res.status})`, res.status);
+
+    let res;
+    try {
+      res = await fetch(API_BASE + path, { method, headers, body });
+    } catch {
+      throw new ApiError(`Cannot reach the server. Is the backend running at ${API_BASE} ?`, 0);
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch { /* empty body */ }
+
+    if (!res.ok) {
+      if (res.status === 401 && auth) {
+        session.clear();
+        clearApiCache();
+        window.dispatchEvent(new Event('dn:unauthorized'));   // AuthContext listens to this
+      }
+      throw new ApiError(data?.detail || `Request failed (${res.status})`, res.status);
+    }
+
+    if (!isGet) clearApiCache();
+    else if (cacheTtl > 0) _cache.set(cacheKey, { data, expires: Date.now() + cacheTtl });
+
+    return data;
+  };
+
+  if (isGet && cacheTtl > 0) {
+    const promise = run().finally(() => _inflight.delete(cacheKey));
+    _inflight.set(cacheKey, promise);
+    return promise;
   }
-  return data;
+
+  return run();
 }

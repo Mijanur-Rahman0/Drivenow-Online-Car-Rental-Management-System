@@ -180,9 +180,10 @@ class Booking(models.Model):
         return float(price) * self.duration
 
     def confirm(self):
-        """Booking confirm হলে pickup_time record করা হয়।"""
+        """Booking confirm হলে pickup_time record করা হয় এবং car booked হয়।"""
         self.booking_status = 'confirmed'
         self.pickup_time = timezone.now()
+        self.car.mark_booked()
         self.save()
 
     def cancel(self):

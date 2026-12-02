@@ -367,12 +367,24 @@ def admin_booking_action(request, booking_id, action):
     """action = approve | cancel | complete"""
     booking = get_object_or_404(Booking, id=booking_id)
     if action == 'approve':
+        if booking.booking_status == 'cancelled':
+            return _error('Cancelled bookings cannot be approved.')
+        if booking.booking_status == 'completed':
+            return _error('Completed bookings cannot be approved.')
+        if booking.booking_status == 'confirmed':
+            return _error('Booking is already confirmed.')
+        if not booking.car.availability:
+            return _error('Car is currently booked and not available.')
         booking.confirm()
         message = f'Booking #{booking.id} confirmed.'
     elif action == 'cancel':
+        if booking.booking_status == 'completed':
+            return _error('Completed bookings cannot be cancelled.')
         booking.cancel()
         message = f'Booking #{booking.id} cancelled.'
     elif action == 'complete':
+        if booking.booking_status == 'cancelled':
+            return _error('Cancelled bookings cannot be completed.')
         booking.complete()
         message = f'Booking #{booking.id} completed.'
     else:

@@ -96,12 +96,13 @@ export function CarsTable({ cars, actions, withImage = false }) {
 
 export function BookingsTable({ bookings, actions }) {
   return (
-    <Table heads={['ID', 'User', 'Car', 'Route', 'Duration', 'Total', 'Status', 'Pickup Time', 'Return Time', 'Actions']} empty="No bookings found">
+    <Table heads={['ID', 'User', 'Car', 'Car Availability', 'Route', 'Duration', 'Total', 'Status', 'Pickup Time', 'Return Time', 'Actions']} empty="No bookings found">
       {bookings.map((b) => (
         <tr key={b.id} className="border-b">
           <td className="p-2">{b.id}</td>
           <td className="p-2">{b.user.name}</td>
           <td className="p-2">{b.car.car_name}</td>
+          <td className="p-2"><Badge status={b.car?.availability ? 'available' : 'booked'} /></td>
           <td className="p-2">{b.final_route}</td>
           <td className="p-2">{b.duration}d</td>
           <td className="p-2 whitespace-nowrap">BDT {money(b.total_cost)}</td>
@@ -113,9 +114,18 @@ export function BookingsTable({ bookings, actions }) {
             {b.return_time ? fmtDateTime(b.return_time) : <span className="text-gray-400">—</span>}
           </td>
           <td className="space-x-2 whitespace-nowrap p-2">
-            <SmallBtn color="green" onClick={() => actions.bookingAction(b, 'approve')}>Approve</SmallBtn>
-            <SmallBtn color="red" onClick={() => actions.bookingAction(b, 'cancel')}>Cancel</SmallBtn>
-            <SmallBtn color="blue" onClick={() => actions.bookingAction(b, 'complete')}>Complete</SmallBtn>
+            {b.booking_status === 'pending' && (
+              <SmallBtn color="green" onClick={() => actions.bookingAction(b, 'approve')}>Approve</SmallBtn>
+            )}
+            {(b.booking_status === 'pending' || b.booking_status === 'confirmed') && (
+              <SmallBtn color="red" onClick={() => actions.bookingAction(b, 'cancel')}>Cancel</SmallBtn>
+            )}
+            {b.booking_status === 'confirmed' && (
+              <SmallBtn color="blue" onClick={() => actions.bookingAction(b, 'complete')}>Complete</SmallBtn>
+            )}
+            {(b.booking_status === 'cancelled' || b.booking_status === 'completed') && (
+              <span className="text-xs text-gray-400">—</span>
+            )}
           </td>
         </tr>
       ))}
