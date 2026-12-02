@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
@@ -81,8 +82,10 @@ function MapClickPicker({ onLocationPicked }) {
 
 export default function AdminTracking() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const initialRentalId = Number(searchParams.get('rentalId')) || null;
   const [vehicles, setVehicles] = useState([]);
-  const [selectedRentalId, setSelectedRentalId] = useState(null);
+  const [selectedRentalId, setSelectedRentalId] = useState(initialRentalId);
   const [filter, setFilter] = useState('all'); // all | active | overdue | returned | parking
   const [speed, setSpeed] = useState(1);
   const [historyPoints, setHistoryPoints] = useState([]);
@@ -106,7 +109,8 @@ export default function AdminTracking() {
         const [bookings, locs] = await Promise.all([api.admin.bookings(), api.admin.locations()]);
         const locMap = new Map((locs || []).map((l) => [l.car_id, l]));
         const fallback = (bookings || []).map((b) => {
-          const loc = locMap.get(b.car.id);
+          const entry = locMap.get(b.car.id);
+          const loc = entry?.location;
           const bookingDate = new Date(b.booking_date);
           const durationDays = Number(b.duration) || 1;
           const expectedReturn = new Date(bookingDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
@@ -126,16 +130,17 @@ export default function AdminTracking() {
             returnTime: b.return_time,
             expectedReturnTime: expectedReturn,
             isOverdue: new Date() > expectedReturn && b.booking_status !== 'completed',
-            tracking: loc
-              ? {
-                  currentLocation: { type: 'Point', coordinates: [loc.longitude, loc.latitude] },
-                  locationName: loc.location_name,
-                  speedKmH: 0,
-                  distanceCoveredKm: 0,
-                  lastUpdated: loc.last_updated,
-                  trackingStatus: b.booking_status === 'confirmed' ? 'active' : 'paused',
-                }
-              : null,
+            tracking: {
+              currentLocation: {
+                type: 'Point',
+                coordinates: [loc?.longitude ?? 90.4125, loc?.latitude ?? 23.8103],
+              },
+              locationName: loc?.location_name || 'Dhaka, Bangladesh',
+              speedKmH: 0,
+              distanceCoveredKm: 0,
+              lastUpdated: loc?.last_updated || b.booking_date,
+              trackingStatus: b.booking_status === 'confirmed' ? 'active' : 'paused',
+            },
           };
         });
         setVehicles(fallback);
@@ -160,21 +165,22 @@ export default function AdminTracking() {
         const locMap = new Map((locs || []).map((l) => [l.car_id, l]));
         setParkingCars(
           (cars || []).map((c) => {
-            const loc = locMap.get(c.id);
+            const entry = locMap.get(c.id);
+            const loc = entry?.location;
             return {
               id: c.id,
+              car_name: c.car_name,
               carName: c.car_name,
+              carImage: c.image_url,
               model: c.model,
               route: c.route,
               availability: c.availability,
-              parkingLocation: loc
-                ? {
-                    latitude: loc.latitude,
-                    longitude: loc.longitude,
-                    locationName: loc.location_name,
-                    lastUpdated: loc.last_updated,
-                  }
-                : null,
+              parking: {
+                address: loc?.location_name || 'Dhaka, Bangladesh',
+                location: {
+                  coordinates: [loc?.longitude ?? 90.4125, loc?.latitude ?? 23.8103],
+                },
+              },
             };
           })
         );
@@ -404,7 +410,7 @@ export default function AdminTracking() {
 
             {/* Active Moving Vehicle Markers */}
             {filter !== 'parking' &&
-              vehicles.map((v) => {
+              filteredVehicles.map((v) => {
                 const coords = v.tracking?.currentLocation?.coordinates;
                 if (!coords) return null;
                 const lat = coords[1];

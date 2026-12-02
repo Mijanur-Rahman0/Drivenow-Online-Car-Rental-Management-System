@@ -123,9 +123,12 @@ export function BookingsTable({ bookings, actions }) {
             {b.booking_status === 'confirmed' && (
               <SmallBtn color="blue" onClick={() => actions.bookingAction(b, 'complete')}>Complete</SmallBtn>
             )}
-            {(b.booking_status === 'cancelled' || b.booking_status === 'completed') && (
-              <span className="text-xs text-gray-400">—</span>
-            )}
+            <Link
+              to={`/admin/tracking?rentalId=${b.id}`}
+              className="inline-block rounded bg-slate-700 px-2 py-1 text-sm text-white hover:bg-slate-800"
+            >
+              Location
+            </Link>
           </td>
         </tr>
       ))}
