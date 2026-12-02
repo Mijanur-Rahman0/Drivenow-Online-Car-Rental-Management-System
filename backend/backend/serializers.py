@@ -108,11 +108,60 @@ class CarSerializer(serializers.ModelSerializer):
         return _safe_decimal(obj.price)
 
     def get_image_url(self, obj):
+        request = self.context.get('request')
+        image_data = getattr(obj, 'image_data', None)
+        if image_data:
+            ver = len(image_data)
+            url = f'/api/cars/{obj.id}/image/?v={ver}'
+            return request.build_absolute_uri(url) if request else url
         f = obj.image_path
         if not f or not default_storage.exists(f.name):
             return None
-        request = self.context.get('request')
         return request.build_absolute_uri(f.url) if request else f.url
+
+    def _encode_image_data(self, uploaded_file):
+        """Convert uploaded image to a compact base64 Data URI persisted in MongoDB."""
+        import base64
+        import io
+        if not uploaded_file:
+            return None
+        try:
+            uploaded_file.seek(0)
+            raw = uploaded_file.read()
+            uploaded_file.seek(0)
+        except Exception:
+            return None
+
+        try:
+            from PIL import Image
+            img = Image.open(io.BytesIO(raw))
+            img.thumbnail((1000, 1000))
+            buf = io.BytesIO()
+            if img.mode in ('RGBA', 'LA', 'P'):
+                img.save(buf, format='PNG', optimize=True)
+                mime = 'image/png'
+            else:
+                img = img.convert('RGB')
+                img.save(buf, format='JPEG', quality=82, optimize=True)
+                mime = 'image/jpeg'
+            b64 = base64.b64encode(buf.getvalue()).decode('ascii')
+            return f'data:{mime};base64,{b64}'
+        except Exception:
+            mime = getattr(uploaded_file, 'content_type', None) or 'image/jpeg'
+            b64 = base64.b64encode(raw).decode('ascii')
+            return f'data:{mime};base64,{b64}'
+
+    def create(self, validated_data):
+        uploaded = validated_data.get('image_path')
+        if uploaded:
+            validated_data['image_data'] = self._encode_image_data(uploaded)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        uploaded = validated_data.get('image_path')
+        if uploaded:
+            validated_data['image_data'] = self._encode_image_data(uploaded)
+        return super().update(instance, validated_data)
 
     def get_image_name(self, obj):
         return os.path.basename(obj.image_path.name) if obj.image_path else None

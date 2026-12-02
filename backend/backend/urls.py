@@ -13,6 +13,7 @@ urlpatterns = [
     path('health/',           views.health_check, name='api_health'),
     path('cars/',             views.car_list,    name='api_cars'),
     path('cars/<int:car_id>/', views.car_detail, name='api_car_detail'),
+    path('cars/<int:car_id>/image/', views.car_image, name='api_car_image'),
     path('routes/',           views.route_list,  name='api_routes'),
 
     # ── Logged-in user: bookings & payment ────────────────

@@ -74,6 +74,7 @@ class Car(models.Model):
     availability = models.BooleanField(default=True)
     description  = models.TextField(blank=True)
     image_path = models.ImageField(upload_to='cars/', blank=True, null=True)
+    image_data = models.TextField(blank=True, null=True)
 
     # ✅ NEW ROUTE SYSTEM
     route = models.CharField(

@@ -152,6 +152,31 @@ def car_detail(request, car_id):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
+def car_image(request, car_id):
+    """Serve car image directly from MongoDB image_data (persists across Render restarts)."""
+    import base64
+    from django.http import HttpResponse, FileResponse, Http404
+    from django.core.files.storage import default_storage
+
+    car = get_object_or_404(Car, id=car_id)
+    image_data = getattr(car, 'image_data', None)
+    if image_data and image_data.startswith('data:') and ',' in image_data:
+        header, b64 = image_data.split(',', 1)
+        mime = header[5:].split(';', 1)[0] or 'image/jpeg'
+        resp = HttpResponse(base64.b64decode(b64), content_type=mime)
+        resp['Cache-Control'] = 'public, max-age=86400'
+        return resp
+
+    if car.image_path and default_storage.exists(car.image_path.name):
+        resp = FileResponse(car.image_path.open('rb'))
+        resp['Cache-Control'] = 'public, max-age=86400'
+        return resp
+
+    raise Http404('Car image not found.')
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
 def route_list(request):
     """Route choices + how many cars run each route (used by the landing page)."""
     # Count cars per route from database
