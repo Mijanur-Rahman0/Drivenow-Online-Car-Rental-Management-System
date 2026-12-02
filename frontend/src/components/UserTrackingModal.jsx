@@ -39,29 +39,68 @@ export default function UserTrackingModal({ booking, onClose }) {
 
   useEffect(() => {
     if (!booking) return;
+    let active = true;
 
-    // Load initial position & history
-    api.tracking.getRentalTracking(booking.id)
-      .then((data) => {
-        setTelemetry({
-          latitude: data.currentLocation.coordinates[1],
-          longitude: data.currentLocation.coordinates[0],
-          locationName: data.locationName,
-          speedKmH: data.speedKmH,
-          distanceCoveredKm: data.distanceCoveredKm,
-          updatedAt: data.lastUpdated
-        });
-      })
-      .catch(console.error);
+    const loadTracking = async () => {
+      try {
+        let data;
+        try {
+          data = await api.tracking.getRentalTracking(booking.id);
+        } catch {
+          // If tracking wasn't started yet for this booking, try starting it
+          await api.tracking.startTracking(booking.id, {
+            carId: booking.car?.id,
+            routeName: booking.final_route,
+          });
+          data = await api.tracking.getRentalTracking(booking.id);
+        }
 
-    api.tracking.getRentalHistory(booking.id)
-      .then((pts) => {
-        setHistory(pts.map((p) => [p.coordinates[1], p.coordinates[0]]));
-      })
-      .catch(console.error);
+        if (active && data?.currentLocation?.coordinates) {
+          setTelemetry({
+            latitude: data.currentLocation.coordinates[1],
+            longitude: data.currentLocation.coordinates[0],
+            locationName: data.locationName,
+            speedKmH: data.speedKmH || 0,
+            distanceCoveredKm: data.distanceCoveredKm || 0,
+            updatedAt: data.lastUpdated,
+          });
+        }
+
+        const pts = await api.tracking.getRentalHistory(booking.id).catch(() => []);
+        if (active && Array.isArray(pts)) {
+          setHistory(
+            pts
+              .filter((p) => p?.coordinates?.length >= 2)
+              .map((p) => [p.coordinates[1], p.coordinates[0]])
+          );
+        }
+      } catch {
+        // Fallback to Django REST CarLocation when Node tracking service is offline
+        try {
+          const loc = await api.carLocation(booking.car.id);
+          if (active && loc) {
+            setTelemetry({
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              locationName: loc.location_name || 'Dhaka, Bangladesh',
+              speedKmH: 0,
+              distanceCoveredKm: 0,
+              updatedAt: loc.last_updated,
+            });
+          }
+        } catch (err) {
+          console.error('Failed to load fallback car location:', err);
+        }
+      }
+    };
+
+    loadTracking();
 
     // Connect to rental-specific room via Socket.IO
-    const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''));
+    const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''), {
+      reconnectionAttempts: 2,
+      timeout: 4000,
+    });
     socketRef.current = socket;
 
     socket.on('connect', () => {
@@ -69,11 +108,17 @@ export default function UserTrackingModal({ booking, onClose }) {
     });
 
     socket.on('location:update', (payload) => {
+      if (!active || !payload?.latitude || !payload?.longitude) return;
       setTelemetry(payload);
-      setHistory((prev) => [...prev, [payload.latitude, payload.longitude]]);
+      setHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last[0] === payload.latitude && last[1] === payload.longitude) return prev;
+        return [...prev, [payload.latitude, payload.longitude]];
+      });
     });
 
     return () => {
+      active = false;
       if (socketRef.current) {
         socketRef.current.emit('leave:rental', { rentalId: booking.id });
         socketRef.current.disconnect();

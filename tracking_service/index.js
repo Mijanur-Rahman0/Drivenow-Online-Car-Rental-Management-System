@@ -183,7 +183,11 @@ app.get('/api/tracking/vehicles', async (req, res) => {
         carId: b.car_id,
         carName: car ? car.car_name : 'Unknown Car',
         model: car ? car.model : '',
-        carImage: car && car.image_path ? `${BACKEND_URL}/media/${car.image_path}` : null,
+        carImage: car
+          ? (car.image_data
+              ? `${BACKEND_URL}/api/cars/${car.id}/image/`
+              : (car.image_path ? `${BACKEND_URL}/media/${car.image_path}` : null))
+          : null,
         route: b.custom_route || (car ? car.route : 'Custom'),
         userName: user ? user.name : 'Unknown Customer',
         userEmail: user ? user.email : '',
@@ -223,7 +227,16 @@ app.get('/api/tracking/:rentalId/history', async (req, res) => {
 app.get('/api/tracking/:rentalId', async (req, res) => {
   try {
     const { rentalId } = req.params;
-    const tracking = await db.collection('car_trackings').findOne({ rentalId: Number(rentalId) });
+    let tracking = await db.collection('car_trackings').findOne({ rentalId: Number(rentalId) });
+    if (!tracking) {
+      const booking = await db.collection('backend_booking').findOne({ id: Number(rentalId) });
+      if (booking && booking.booking_status === 'confirmed') {
+        const car = await db.collection('backend_car').findOne({ id: booking.car_id });
+        const routeName = booking.custom_route || (car ? car.route : 'Dhaka City Circuit');
+        await simulationEngine.startTracking(booking.id, booking.car_id, routeName, 1);
+        tracking = await db.collection('car_trackings').findOne({ rentalId: Number(rentalId) });
+      }
+    }
     if (!tracking) {
       return res.status(404).json({ error: 'Tracking record not found' });
     }

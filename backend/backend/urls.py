@@ -14,6 +14,7 @@ urlpatterns = [
     path('cars/',             views.car_list,    name='api_cars'),
     path('cars/<int:car_id>/', views.car_detail, name='api_car_detail'),
     path('cars/<int:car_id>/image/', views.car_image, name='api_car_image'),
+    path('cars/<int:car_id>/location/', views.car_location, name='api_car_location'),
     path('routes/',           views.route_list,  name='api_routes'),
 
     # ── Logged-in user: bookings & payment ────────────────
@@ -32,4 +33,6 @@ urlpatterns = [
     path('admin/users/',                              views.admin_users,          name='api_admin_users'),
     path('admin/users/<int:user_id>/toggle/',         views.admin_user_toggle,    name='api_admin_user_toggle'),
     path('admin/payments/',                           views.admin_payments,       name='api_admin_payments'),
+    path('admin/locations/',                          views.admin_all_locations,  name='api_admin_locations'),
+    path('admin/locations/<int:car_id>/update/',      views.admin_update_location, name='api_admin_update_location'),
 ]

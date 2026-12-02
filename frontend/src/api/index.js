@@ -21,35 +21,42 @@ export const api = {
   booking: (id) => request(`/bookings/${id}/`),
   createBooking: (payload) => request('/bookings/', { method: 'POST', json: payload }),
   returnCar: (bookingId) => request(`/bookings/${bookingId}/return/`, { method: 'POST' }),
+  carLocation: (carId) => request(`/cars/${carId}/location/`),
   processPayment: (bookingId, action) =>
     request('/payments/process/', { method: 'POST', json: { booking_id: bookingId, action } }),
 
   // real-time vehicle tracking simulation
   tracking: (() => {
     const base = (import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, '');
+    const trackFetch = async (path, options) => {
+      const res = await fetch(`${base}${path}`, options);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || data?.detail || `Tracking request failed (${res.status})`);
+      return data;
+    };
     return {
       baseUrl: base,
-      getRentalTracking: (rentalId) => fetch(`${base}/api/tracking/${rentalId}`).then(r => r.json()),
-      getRentalHistory: (rentalId) => fetch(`${base}/api/tracking/${rentalId}/history`).then(r => r.json()),
-      getAllVehicles: () => fetch(`${base}/api/tracking/vehicles`).then(r => r.json()),
-      startTracking: (rentalId, payload = {}) => fetch(`${base}/api/tracking/start/${rentalId}`, {
+      getRentalTracking: (rentalId) => trackFetch(`/api/tracking/${rentalId}`),
+      getRentalHistory: (rentalId) => trackFetch(`/api/tracking/${rentalId}/history`),
+      getAllVehicles: () => trackFetch('/api/tracking/vehicles'),
+      startTracking: (rentalId, payload = {}) => trackFetch(`/api/tracking/start/${rentalId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }).then(r => r.json()),
-      pauseTracking: (rentalId) => fetch(`${base}/api/tracking/pause/${rentalId}`, { method: 'POST' }).then(r => r.json()),
-      setSpeed: (rentalId, speed) => fetch(`${base}/api/tracking/speed/${rentalId}`, {
+      }),
+      pauseTracking: (rentalId) => trackFetch(`/api/tracking/pause/${rentalId}`, { method: 'POST' }),
+      setSpeed: (rentalId, speed) => trackFetch(`/api/tracking/speed/${rentalId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ speed })
-      }).then(r => r.json()),
-      stopTracking: (rentalId) => fetch(`${base}/api/tracking/stop/${rentalId}`, { method: 'POST' }).then(r => r.json()),
-      getStaticParkings: () => fetch(`${base}/api/static-locations/cars`).then(r => r.json()),
-      updateStaticParking: (payload) => fetch(`${base}/api/static-locations/update`, {
+      }),
+      stopTracking: (rentalId) => trackFetch(`/api/tracking/stop/${rentalId}`, { method: 'POST' }),
+      getStaticParkings: () => trackFetch('/api/static-locations/cars'),
+      updateStaticParking: (payload) => trackFetch('/api/static-locations/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }).then(r => r.json()),
+      }),
     };
   })(),
 
@@ -71,5 +78,7 @@ export const api = {
     users: () => request('/admin/users/'),
     toggleUser: (id) => request(`/admin/users/${id}/toggle/`, { method: 'POST' }),
     payments: () => request('/admin/payments/'),
+    locations: () => request('/admin/locations/'),
+    updateLocation: (carId, payload) => request(`/admin/locations/${carId}/update/`, { method: 'POST', json: payload }),
   },
 };

@@ -93,16 +93,58 @@ export default function AdminTracking() {
 
   const socketRef = useRef(null);
 
-  // Load vehicles from backend
+  // Load vehicles from tracking service, with automatic fallback to Django REST API
   const refreshVehicles = async () => {
     try {
       const data = await api.tracking.getAllVehicles();
-      setVehicles(data);
+      setVehicles(Array.isArray(data) ? data : []);
       if (!selectedRentalId && data.length > 0) {
         setSelectedRentalId(data[0].rentalId);
       }
-    } catch (err) {
-      toast('Failed to load tracking data: ' + err.message, 'error');
+    } catch {
+      try {
+        const [bookings, locs] = await Promise.all([api.admin.bookings(), api.admin.locations()]);
+        const locMap = new Map((locs || []).map((l) => [l.car_id, l]));
+        const fallback = (bookings || []).map((b) => {
+          const loc = locMap.get(b.car.id);
+          const bookingDate = new Date(b.booking_date);
+          const durationDays = Number(b.duration) || 1;
+          const expectedReturn = new Date(bookingDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+          return {
+            rentalId: b.id,
+            carId: b.car.id,
+            carName: b.car.car_name,
+            model: b.car.model,
+            carImage: b.car.image_url,
+            route: b.final_route,
+            userName: b.user?.name || 'Customer',
+            userEmail: b.user?.email || '',
+            bookingStatus: b.booking_status,
+            durationDays,
+            bookingDate: b.booking_date,
+            pickupTime: b.pickup_time,
+            returnTime: b.return_time,
+            expectedReturnTime: expectedReturn,
+            isOverdue: new Date() > expectedReturn && b.booking_status !== 'completed',
+            tracking: loc
+              ? {
+                  currentLocation: { type: 'Point', coordinates: [loc.longitude, loc.latitude] },
+                  locationName: loc.location_name,
+                  speedKmH: 0,
+                  distanceCoveredKm: 0,
+                  lastUpdated: loc.last_updated,
+                  trackingStatus: b.booking_status === 'confirmed' ? 'active' : 'paused',
+                }
+              : null,
+          };
+        });
+        setVehicles(fallback);
+        if (!selectedRentalId && fallback.length > 0) {
+          setSelectedRentalId(fallback[0].rentalId);
+        }
+      } catch (err) {
+        toast('Failed to load tracking data: ' + err.message, 'error');
+      }
     } finally {
       setLoading(false);
     }
@@ -111,9 +153,34 @@ export default function AdminTracking() {
   const loadParkingCars = async () => {
     try {
       const parkings = await api.tracking.getStaticParkings();
-      setParkingCars(parkings);
-    } catch (err) {
-      console.error(err);
+      setParkingCars(Array.isArray(parkings) ? parkings : []);
+    } catch {
+      try {
+        const [cars, locs] = await Promise.all([api.admin.cars(), api.admin.locations()]);
+        const locMap = new Map((locs || []).map((l) => [l.car_id, l]));
+        setParkingCars(
+          (cars || []).map((c) => {
+            const loc = locMap.get(c.id);
+            return {
+              id: c.id,
+              carName: c.car_name,
+              model: c.model,
+              route: c.route,
+              availability: c.availability,
+              parkingLocation: loc
+                ? {
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                    locationName: loc.location_name,
+                    lastUpdated: loc.last_updated,
+                  }
+                : null,
+            };
+          })
+        );
+      } catch (err) {
+        console.error(err);
+      }
     }
   };
 
@@ -122,7 +189,10 @@ export default function AdminTracking() {
     loadParkingCars();
 
     // Connect to Socket.IO tracking server
-    const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''));
+    const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''), {
+      reconnectionAttempts: 2,
+      timeout: 4000,
+    });
     socketRef.current = socket;
 
     socket.on('connect', () => {
@@ -215,14 +285,23 @@ export default function AdminTracking() {
 
   const handleMapClickForParking = async (lat, lng) => {
     if (!pickingForCar) return;
+    const address = `Custom Hub (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
     try {
-      await api.tracking.updateStaticParking({
-        carId: pickingForCar.id,
-        latitude: lat,
-        longitude: lng,
-        address: `Custom Hub (${lat.toFixed(4)}, ${lng.toFixed(4)})`
-      });
-      toast(`Parking location saved for ${pickingForCar.car_name}`, 'success');
+      try {
+        await api.tracking.updateStaticParking({
+          carId: pickingForCar.id,
+          latitude: lat,
+          longitude: lng,
+          address,
+        });
+      } catch {
+        await api.admin.updateLocation(pickingForCar.id, {
+          latitude: lat,
+          longitude: lng,
+          location_name: address,
+        });
+      }
+      toast(`Parking location saved for ${pickingForCar.carName || pickingForCar.car_name}`, 'success');
       setPickingForCar(null);
       loadParkingCars();
     } catch (err) {
