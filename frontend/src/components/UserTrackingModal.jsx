@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../api';
+import { getRouteForBooking, calculateDistanceKm } from '../utils/routes';
 import { X, Navigation, Gauge, Compass, MapPin, Clock } from 'lucide-react';
 
 const userCarIcon = L.divIcon({
@@ -40,6 +41,50 @@ export default function UserTrackingModal({ booking, onClose }) {
   useEffect(() => {
     if (!booking) return;
     let active = true;
+    let simTimer = null;
+
+    const startClientSimulation = (seedCoords) => {
+      const route = getRouteForBooking(booking.final_route);
+      let idx = 0;
+      let subStep = 0;
+      const subSteps = 4;
+      let dist = 0;
+      let prevCoord = seedCoords || route[0].coords;
+
+      const emitStep = () => {
+        if (!active) return;
+        const curr = route[idx];
+        const next = route[(idx + 1) % route.length];
+        const t = subStep / subSteps;
+        const lng = curr.coords[0] + (next.coords[0] - curr.coords[0]) * t;
+        const lat = curr.coords[1] + (next.coords[1] - curr.coords[1]) * t;
+        dist = Number((dist + calculateDistanceKm(prevCoord, [lng, lat])).toFixed(2));
+        prevCoord = [lng, lat];
+
+        setTelemetry({
+          latitude: lat,
+          longitude: lng,
+          locationName: curr.name,
+          speedKmH: curr.speed,
+          distanceCoveredKm: dist,
+          updatedAt: new Date().toISOString(),
+        });
+        setHistory((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last[0] === lat && last[1] === lng) return prev;
+          return [...prev.slice(-150), [lat, lng]];
+        });
+
+        subStep += 1;
+        if (subStep >= subSteps) {
+          subStep = 0;
+          idx = (idx + 1) % route.length;
+        }
+      };
+
+      emitStep();
+      simTimer = setInterval(emitStep, 1500);
+    };
 
     const loadTracking = async () => {
       try {
@@ -47,7 +92,6 @@ export default function UserTrackingModal({ booking, onClose }) {
         try {
           data = await api.tracking.getRentalTracking(booking.id);
         } catch {
-          // If tracking wasn't started yet for this booking, try starting it
           await api.tracking.startTracking(booking.id, {
             carId: booking.car?.id,
             routeName: booking.final_route,
@@ -75,28 +119,18 @@ export default function UserTrackingModal({ booking, onClose }) {
           );
         }
       } catch {
-        // Fallback to Django REST CarLocation when Node tracking service is offline
+        // Fallback: load Django saved location and run live client-side route simulation
+        let seedCoords = null;
         try {
           const loc = await api.carLocation(booking.car.id);
-          if (active && loc) {
-            setTelemetry({
-              latitude: loc.latitude,
-              longitude: loc.longitude,
-              locationName: loc.location_name || 'Dhaka, Bangladesh',
-              speedKmH: 0,
-              distanceCoveredKm: 0,
-              updatedAt: loc.last_updated,
-            });
-          }
-        } catch (err) {
-          console.error('Failed to load fallback car location:', err);
-        }
+          if (loc) seedCoords = [loc.longitude, loc.latitude];
+        } catch { /* ignore */ }
+        if (active) startClientSimulation(seedCoords);
       }
     };
 
     loadTracking();
 
-    // Connect to rental-specific room via Socket.IO
     const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''), {
       reconnectionAttempts: 2,
       timeout: 4000,
@@ -104,6 +138,10 @@ export default function UserTrackingModal({ booking, onClose }) {
     socketRef.current = socket;
 
     socket.on('connect', () => {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+      }
       socket.emit('join:rental', { rentalId: booking.id });
     });
 
@@ -119,6 +157,7 @@ export default function UserTrackingModal({ booking, onClose }) {
 
     return () => {
       active = false;
+      if (simTimer) clearInterval(simTimer);
       if (socketRef.current) {
         socketRef.current.emit('leave:rental', { rentalId: booking.id });
         socketRef.current.disconnect();

@@ -6,6 +6,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../../api';
 import { useToast } from '../../context/ToastContext';
+import { carImage, FALLBACK_IMAGE } from '../../utils/format';
+import { getRouteForBooking, calculateDistanceKm } from '../../utils/routes';
 import {
   Navigation,
   Car as CarIcon,
@@ -57,14 +59,15 @@ const createParkingIcon = () => {
   });
 };
 
-// Map auto-focus helper component
-function MapCenterController({ center, zoom }) {
+// Map auto-focus helper component (only flies when selection/filter changes, not every GPS tick)
+function MapCenterController({ center, zoom, triggerKey }) {
   const map = useMap();
   useEffect(() => {
     if (center && center[0] && center[1]) {
-      map.flyTo(center, zoom || 13, { duration: 1.2 });
+      map.flyTo(center, zoom || 13, { duration: 1.0 });
     }
-  }, [center, zoom, map]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [triggerKey, zoom, map]);
   return null;
 }
 
@@ -93,16 +96,23 @@ export default function AdminTracking() {
   const [parkingCars, setParkingCars] = useState([]);
   const [pickingForCar, setPickingForCar] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [socketConnected, setSocketConnected] = useState(false);
 
   const socketRef = useRef(null);
+  const simStateRef = useRef(new Map());
+  const simHistoryRef = useRef(new Map());
 
   // Load vehicles from tracking service, with automatic fallback to Django REST API
   const refreshVehicles = async () => {
     try {
       const data = await api.tracking.getAllVehicles();
-      setVehicles(Array.isArray(data) ? data : []);
-      if (!selectedRentalId && data.length > 0) {
-        setSelectedRentalId(data[0].rentalId);
+      const normalized = (Array.isArray(data) ? data : []).map((v) => ({
+        ...v,
+        carImage: carImage({ id: v.carId, image_url: v.carImage }),
+      }));
+      setVehicles(normalized);
+      if (!selectedRentalId && normalized.length > 0) {
+        setSelectedRentalId(normalized[0].rentalId);
       }
     } catch {
       try {
@@ -111,15 +121,33 @@ export default function AdminTracking() {
         const fallback = (bookings || []).map((b) => {
           const entry = locMap.get(b.car.id);
           const loc = entry?.location;
+          const route = getRouteForBooking(b.final_route);
+          const isConfirmed = b.booking_status === 'confirmed';
+          const initialCoord = isConfirmed
+            ? route[0].coords
+            : [loc?.longitude ?? 90.4125, loc?.latitude ?? 23.8103];
           const bookingDate = new Date(b.booking_date);
           const durationDays = Number(b.duration) || 1;
           const expectedReturn = new Date(bookingDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+          if (!simStateRef.current.has(b.id)) {
+            simStateRef.current.set(b.id, {
+              route,
+              idx: 0,
+              subStep: 0,
+              distance: 0,
+              prevCoord: initialCoord,
+              active: isConfirmed,
+            });
+            simHistoryRef.current.set(b.id, [[initialCoord[1], initialCoord[0]]]);
+          }
+
           return {
             rentalId: b.id,
             carId: b.car.id,
             carName: b.car.car_name,
             model: b.car.model,
-            carImage: b.car.image_url,
+            carImage: carImage(b.car),
             route: b.final_route,
             userName: b.user?.name || 'Customer',
             userEmail: b.user?.email || '',
@@ -131,15 +159,12 @@ export default function AdminTracking() {
             expectedReturnTime: expectedReturn,
             isOverdue: new Date() > expectedReturn && b.booking_status !== 'completed',
             tracking: {
-              currentLocation: {
-                type: 'Point',
-                coordinates: [loc?.longitude ?? 90.4125, loc?.latitude ?? 23.8103],
-              },
-              locationName: loc?.location_name || 'Dhaka, Bangladesh',
-              speedKmH: 0,
+              currentLocation: { type: 'Point', coordinates: initialCoord },
+              locationName: isConfirmed ? route[0].name : (loc?.location_name || 'Dhaka, Bangladesh'),
+              speedKmH: isConfirmed ? route[0].speed : 0,
               distanceCoveredKm: 0,
               lastUpdated: loc?.last_updated || b.booking_date,
-              trackingStatus: b.booking_status === 'confirmed' ? 'active' : 'paused',
+              trackingStatus: isConfirmed ? 'active' : 'paused',
             },
           };
         });
@@ -158,7 +183,12 @@ export default function AdminTracking() {
   const loadParkingCars = async () => {
     try {
       const parkings = await api.tracking.getStaticParkings();
-      setParkingCars(Array.isArray(parkings) ? parkings : []);
+      setParkingCars(
+        (Array.isArray(parkings) ? parkings : []).map((c) => ({
+          ...c,
+          carImage: carImage({ id: c.id, image_url: c.carImage }),
+        }))
+      );
     } catch {
       try {
         const [cars, locs] = await Promise.all([api.admin.cars(), api.admin.locations()]);
@@ -171,7 +201,7 @@ export default function AdminTracking() {
               id: c.id,
               car_name: c.car_name,
               carName: c.car_name,
-              carImage: c.image_url,
+              carImage: carImage(c),
               model: c.model,
               route: c.route,
               availability: c.availability,
@@ -202,8 +232,10 @@ export default function AdminTracking() {
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      console.log('Connected to Tracking Socket.IO server');
+      setSocketConnected(true);
     });
+    socket.on('disconnect', () => setSocketConnected(false));
+    socket.on('connect_error', () => setSocketConnected(false));
 
     // Real-time broadcast for admin
     socket.on('admin:location:update', (payload) => {
@@ -237,20 +269,101 @@ export default function AdminTracking() {
     };
   }, []);
 
+  // Client-side GPS movement simulation when Node Socket.IO tracking service is offline
+  useEffect(() => {
+    if (socketConnected) return undefined;
+    const intervalMs = Math.max(350, Math.round(1500 / speed));
+
+    const timer = setInterval(() => {
+      let moved = false;
+      setVehicles((prev) =>
+        prev.map((v) => {
+          const sim = simStateRef.current.get(v.rentalId);
+          if (!sim || !sim.active) return v;
+          moved = true;
+
+          const curr = sim.route[sim.idx];
+          const next = sim.route[(sim.idx + 1) % sim.route.length];
+          const subSteps = 4;
+          const t = sim.subStep / subSteps;
+          const lng = curr.coords[0] + (next.coords[0] - curr.coords[0]) * t;
+          const lat = curr.coords[1] + (next.coords[1] - curr.coords[1]) * t;
+
+          sim.distance = Number((sim.distance + calculateDistanceKm(sim.prevCoord, [lng, lat])).toFixed(2));
+          sim.prevCoord = [lng, lat];
+
+          const hist = simHistoryRef.current.get(v.rentalId) || [];
+          const last = hist[hist.length - 1];
+          if (!last || last[0] !== lat || last[1] !== lng) {
+            hist.push([lat, lng]);
+            if (hist.length > 200) hist.shift();
+            simHistoryRef.current.set(v.rentalId, hist);
+          }
+
+          sim.subStep += 1;
+          if (sim.subStep >= subSteps) {
+            sim.subStep = 0;
+            sim.idx = (sim.idx + 1) % sim.route.length;
+          }
+
+          return {
+            ...v,
+            tracking: {
+              ...(v.tracking || {}),
+              currentLocation: { type: 'Point', coordinates: [lng, lat] },
+              locationName: curr.name,
+              speedKmH: curr.speed,
+              distanceCoveredKm: sim.distance,
+              lastUpdated: new Date().toISOString(),
+              trackingStatus: 'active',
+            },
+          };
+        })
+      );
+
+      if (moved && selectedRentalId) {
+        const hist = simHistoryRef.current.get(selectedRentalId);
+        if (hist) setHistoryPoints([...hist]);
+      }
+    }, intervalMs);
+
+    return () => clearInterval(timer);
+  }, [socketConnected, speed, selectedRentalId]);
+
   // Fetch history for selected vehicle
   useEffect(() => {
     if (!selectedRentalId) return;
+    if (!socketConnected) {
+      const hist = simHistoryRef.current.get(selectedRentalId) || [];
+      setHistoryPoints([...hist]);
+      return;
+    }
     api.tracking.getRentalHistory(selectedRentalId)
       .then((history) => {
-        setHistoryPoints(history.map((h) => [h.coordinates[1], h.coordinates[0]])); // Leaflet expects [lat, lng]
+        setHistoryPoints(
+          (Array.isArray(history) ? history : []).map((h) => [h.coordinates[1], h.coordinates[0]])
+        );
       })
       .catch(console.error);
-  }, [selectedRentalId]);
+  }, [selectedRentalId, socketConnected]);
 
   const selectedVehicle = vehicles.find((v) => v.rentalId === selectedRentalId);
 
-  // Controls
+  // Controls (work both with Node Socket.IO server and client-side simulation fallback)
   const handleStart = async (rentalId) => {
+    if (!socketConnected) {
+      const sim = simStateRef.current.get(rentalId);
+      if (sim) sim.active = true;
+      setVehicles((prev) =>
+        prev.map((v) =>
+          v.rentalId === rentalId
+            ? { ...v, tracking: { ...(v.tracking || {}), trackingStatus: 'active' } }
+            : v
+        )
+      );
+      toast(`Live GPS simulation started for Rental #${rentalId}`, 'success');
+      return;
+    }
     try {
       await api.tracking.startTracking(rentalId, { speed });
       toast(`Tracking resumed for Rental #${rentalId}`, 'success');
@@ -261,6 +374,19 @@ export default function AdminTracking() {
   };
 
   const handlePause = async (rentalId) => {
+    if (!socketConnected) {
+      const sim = simStateRef.current.get(rentalId);
+      if (sim) sim.active = false;
+      setVehicles((prev) =>
+        prev.map((v) =>
+          v.rentalId === rentalId
+            ? { ...v, tracking: { ...(v.tracking || {}), speedKmH: 0, trackingStatus: 'paused' } }
+            : v
+        )
+      );
+      toast(`Tracking paused for Rental #${rentalId}`, 'info');
+      return;
+    }
     try {
       await api.tracking.pauseTracking(rentalId);
       toast(`Tracking paused for Rental #${rentalId}`, 'info');
@@ -271,7 +397,40 @@ export default function AdminTracking() {
   };
 
   const handleStop = async (rentalId) => {
-    if (!window.confirm('Stop simulation and complete vehicle tracking?')) return;
+    if (!window.confirm('Stop simulation and reset vehicle tracking?')) return;
+    if (!socketConnected) {
+      const sim = simStateRef.current.get(rentalId);
+      if (sim) {
+        sim.active = false;
+        sim.idx = 0;
+        sim.subStep = 0;
+        sim.distance = 0;
+        sim.prevCoord = sim.route[0].coords;
+        simHistoryRef.current.set(rentalId, [[sim.route[0].coords[1], sim.route[0].coords[0]]]);
+        if (selectedRentalId === rentalId) {
+          setHistoryPoints([[sim.route[0].coords[1], sim.route[0].coords[0]]]);
+        }
+        setVehicles((prev) =>
+          prev.map((v) =>
+            v.rentalId === rentalId
+              ? {
+                  ...v,
+                  tracking: {
+                    ...(v.tracking || {}),
+                    currentLocation: { type: 'Point', coordinates: sim.route[0].coords },
+                    locationName: sim.route[0].name,
+                    speedKmH: 0,
+                    distanceCoveredKm: 0,
+                    trackingStatus: 'stopped',
+                  },
+                }
+              : v
+          )
+        );
+      }
+      toast(`Tracking stopped for Rental #${rentalId}`, 'info');
+      return;
+    }
     try {
       await api.tracking.stopTracking(rentalId);
       toast(`Tracking stopped for Rental #${rentalId}`, 'info');
@@ -283,9 +442,17 @@ export default function AdminTracking() {
 
   const handleSpeedChange = async (newSpeed) => {
     setSpeed(newSpeed);
-    if (selectedRentalId) {
-      await api.tracking.setSpeed(selectedRentalId, newSpeed);
+    if (!socketConnected) {
       toast(`Simulation speed set to ${newSpeed}x`, 'info');
+      return;
+    }
+    try {
+      if (selectedRentalId) {
+        await api.tracking.setSpeed(selectedRentalId, newSpeed);
+        toast(`Simulation speed set to ${newSpeed}x`, 'info');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
     }
   };
 
@@ -371,7 +538,7 @@ export default function AdminTracking() {
       {pickingForCar && (
         <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 text-sm text-blue-900 flex items-center justify-between animate-pulse">
           <div>
-            <strong>Click anywhere on the map</strong> to set parking location for <strong>{pickingForCar.car_name}</strong>.
+            <strong>Click anywhere on the map</strong> to set parking location for <strong>{pickingForCar.carName || pickingForCar.car_name}</strong>.
           </div>
           <button
             onClick={() => setPickingForCar(null)}
@@ -397,7 +564,7 @@ export default function AdminTracking() {
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
 
-            <MapCenterController center={mapCenter} zoom={13} />
+            <MapCenterController center={mapCenter} zoom={13} triggerKey={`${selectedRentalId}-${filter}`} />
             <MapClickPicker onLocationPicked={handleMapClickForParking} />
 
             {/* Historical route polyline */}
@@ -428,14 +595,12 @@ export default function AdminTracking() {
                   >
                     <Popup>
                       <div className="p-1 space-y-1.5 text-xs font-sans max-w-[210px]">
-                        {v.carImage && (
-                          <img
-                            src={v.carImage}
-                            alt={v.carName}
-                            className="w-full h-24 object-cover rounded-md border border-gray-200"
-                            onError={(e) => { e.target.style.display = 'none'; }}
-                          />
-                        )}
+                        <img
+                          src={v.carImage || FALLBACK_IMAGE}
+                          alt={v.carName}
+                          className="w-full h-24 object-cover rounded-md border border-gray-200"
+                          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_IMAGE; }}
+                        />
                         <div className="font-bold text-sm text-dark">{v.carName}</div>
                         <div><strong>Customer:</strong> {v.userName}</div>
                         <div><strong>Route:</strong> {v.route}</div>
@@ -462,14 +627,12 @@ export default function AdminTracking() {
                   >
                     <Popup>
                       <div className="p-1 text-xs max-w-[200px] space-y-1">
-                        {c.carImage && (
-                          <img
-                            src={c.carImage}
-                            alt={c.car_name}
-                            className="w-full h-20 object-cover rounded border border-gray-200"
-                            onError={(e) => { e.target.style.display = 'none'; }}
-                          />
-                        )}
+                        <img
+                          src={c.carImage || FALLBACK_IMAGE}
+                          alt={c.carName || c.car_name}
+                          className="w-full h-20 object-cover rounded border border-gray-200"
+                          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_IMAGE; }}
+                        />
                         <div className="font-bold text-dark">{c.car_name} (Parking)</div>
                         <div>{c.parking?.address}</div>
                         <div className="mt-1">
@@ -542,23 +705,17 @@ export default function AdminTracking() {
               </div>
 
               {/* Car Image Preview */}
-              {selectedVehicle.carImage ? (
-                <div className="relative h-44 w-full overflow-hidden rounded-xl border border-dark/10 bg-slate-50 shadow-inner">
-                  <img
-                    src={selectedVehicle.carImage}
-                    alt={selectedVehicle.carName}
-                    className="h-full w-full object-cover object-center transition-transform hover:scale-105 duration-300"
-                    onError={(e) => { e.target.style.display = 'none'; }}
-                  />
-                  <div className="absolute bottom-2 left-2 rounded-md bg-dark/80 px-2.5 py-1 text-[11px] font-medium text-cream backdrop-blur-sm">
-                    {selectedVehicle.model} • {selectedVehicle.route}
-                  </div>
+              <div className="relative h-44 w-full overflow-hidden rounded-xl border border-dark/10 bg-slate-50 shadow-inner">
+                <img
+                  src={selectedVehicle.carImage || FALLBACK_IMAGE}
+                  alt={selectedVehicle.carName}
+                  className="h-full w-full object-cover object-center transition-transform hover:scale-105 duration-300"
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_IMAGE; }}
+                />
+                <div className="absolute bottom-2 left-2 rounded-md bg-dark/80 px-2.5 py-1 text-[11px] font-medium text-cream backdrop-blur-sm">
+                  {selectedVehicle.model} • {selectedVehicle.route}
                 </div>
-              ) : (
-                <div className="flex h-24 w-full items-center justify-center rounded-xl bg-warm/30 border border-dashed border-dark/15 text-muted text-xs">
-                  <CarIcon className="h-5 w-5 mr-1.5 opacity-50" /> No car photo available
-                </div>
-              )}
+              </div>
 
               {/* Telemetry Cards */}
               <div className="grid grid-cols-2 gap-3 text-sm">
@@ -676,18 +833,12 @@ export default function AdminTracking() {
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {v.carImage ? (
-                      <img
-                        src={v.carImage}
-                        alt={v.carName}
-                        className="w-10 h-8 rounded-lg object-cover border border-dark/10 shrink-0"
-                        onError={(e) => { e.target.style.display = 'none'; }}
-                      />
-                    ) : (
-                      <div className="w-10 h-8 rounded-lg bg-gray-100 flex items-center justify-center shrink-0">
-                        <CarIcon className="w-4 h-4 text-gray-400" />
-                      </div>
-                    )}
+                    <img
+                      src={v.carImage || FALLBACK_IMAGE}
+                      alt={v.carName}
+                      className="w-10 h-8 rounded-lg object-cover border border-dark/10 shrink-0"
+                      onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = FALLBACK_IMAGE; }}
+                    />
                     <div className="truncate">
                       <div className="text-dark font-semibold truncate">{v.carName}</div>
                       <div className="text-gray-400 text-[11px] truncate">{v.route}</div>

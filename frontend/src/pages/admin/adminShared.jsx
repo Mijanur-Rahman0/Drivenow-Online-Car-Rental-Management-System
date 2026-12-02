@@ -127,7 +127,7 @@ export function BookingsTable({ bookings, actions }) {
               to={`/admin/tracking?rentalId=${b.id}`}
               className="inline-block rounded bg-slate-700 px-2 py-1 text-sm text-white hover:bg-slate-800"
             >
-              Location
+              Live GPS Track
             </Link>
           </td>
         </tr>
