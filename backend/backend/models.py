@@ -1,11 +1,3 @@
-"""
-models.py — Car Rental Application (Enhanced)
-Now supports:
-✅ Car-based routes
-✅ Optional custom route in booking
-✅ Full OOP structure محفوظ
-"""
-
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.utils import timezone
