@@ -290,3 +290,11 @@ class ApiFlowTests(APITestCase):
         # Invalid route is still rejected
         bad = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': 'Nowhere'}, format='json')
         self.assertEqual(bad.status_code, 400)
+
+    def test_encode_image_data_from_frontend_public_images(self):
+        from pathlib import Path
+        from .image_utils import encode_image_data
+        img_path = Path(__file__).resolve().parent.parent.parent / 'frontend' / 'public' / 'images' / 'car1.png'
+        data_uri = encode_image_data(img_path)
+        self.assertIsNotNone(data_uri)
+        self.assertTrue(data_uri.startswith('data:image/'))

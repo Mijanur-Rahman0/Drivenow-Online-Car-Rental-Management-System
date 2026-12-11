@@ -1,11 +1,15 @@
 import os
+from pathlib import Path
 import django
 from decimal import Decimal
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'car_rental_project.settings')
 django.setup()
 
+from backend.image_utils import encode_image_data
 from backend.models import UserProfile, Car
+
+IMAGES_DIR = Path(__file__).resolve().parent.parent / 'frontend' / 'public' / 'images'
 
 def seed():
     print("Connecting & Seeding data to MongoDB...")
@@ -128,6 +132,15 @@ def seed():
     ]
 
     for data in sample_cars:
+        img_filename = data.pop("image_path", None)
+        data["image_path"] = None
+        if img_filename:
+            img_path = IMAGES_DIR / img_filename
+            if img_path.is_file():
+                data["image_data"] = encode_image_data(img_path)
+            else:
+                print(f"Warning: image not found at {img_path}, skipping image_data.")
+
         car, created = Car.objects.update_or_create(
             car_name=data["car_name"],
             model=data["model"],
