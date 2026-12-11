@@ -170,7 +170,6 @@ npm run dev
 ```
 The client app will launch at `http://localhost:5173/`.
 
----
 
 ## 🚀 Admin Seeding & Credentials
 

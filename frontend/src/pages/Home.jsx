@@ -10,7 +10,7 @@ import { Car, AlertTriangle, MapPin } from 'lucide-react';
 
 const TEAM = [
   { name: 'Estiak Ahmmed Sami', id: '20245103039', role: 'Frontend' },
-  { name: 'Sayma Rahman', id: '20245103060', role: 'Frontend' },
+  { name: 'Sayma Rahman Eva', id: '20245103060', role: 'Frontend' },
   { name: 'Mijanur Rahman', id: '20245103053', role: 'Backend' },
   { name: 'Nafisa Akter', id: '20245103042', role: 'Database' },
 ];

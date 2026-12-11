@@ -14,7 +14,7 @@ function BookingCard({ b, showPay, onReturn, onTrack }) {
   const [returning, setReturning] = useState(false);
 
   const handleReturn = async () => {
-    if (!window.confirm('গাড়ি ফেরত দিতে চান?')) return;
+    if (!window.confirm('Want to return the car?')) return;
     setReturning(true);
     try {
       await onReturn(b.id);

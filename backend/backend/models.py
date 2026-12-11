@@ -176,13 +176,13 @@ class Booking(models.Model):
     def total_cost(self):
         from decimal import Decimal
         price = self.car.price
-        # MongoDB stores Decimal as bson.Decimal128 — cast it safely
+    
         if not isinstance(price, Decimal):
             price = Decimal(str(price))
         return (price * Decimal(self.duration)).quantize(Decimal('0.01'))
 
     def confirm(self):
-        """Booking confirm হলে pickup_time record করা হয় এবং car booked হয়।"""
+        
         self.booking_status = 'confirmed'
         self.pickup_time = timezone.now()
         self.car.mark_booked()
@@ -196,7 +196,6 @@ class Booking(models.Model):
             self.car.mark_available()
 
     def complete(self):
-        """Car ফেরত দিলে return_time record করা হয়।"""
         was_confirmed = (self.booking_status == 'confirmed')
         self.booking_status = 'completed'
         self.return_time = timezone.now()
@@ -210,10 +209,7 @@ class Booking(models.Model):
 # ─────────────────────────────────────────────────────────────
 
 class CarLocation(models.Model):
-    """
-    প্রতিটি Car এর real-time location।
-    Admin manually update করবে; User confirmed booking এ দেখতে পাবে।
-    """
+  
     car = models.OneToOneField(
         Car,
         on_delete=models.CASCADE,
