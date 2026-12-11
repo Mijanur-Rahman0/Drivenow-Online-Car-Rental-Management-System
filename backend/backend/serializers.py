@@ -212,6 +212,6 @@ class BookingSerializer(serializers.ModelSerializer):
 
 class BookingCreateSerializer(serializers.Serializer):
     car_id = serializers.IntegerField()
-    duration = serializers.IntegerField(min_value=1, max_value=365, default=1)
+    duration = serializers.IntegerField(min_value=1, max_value=30, default=1)
     custom_route = serializers.CharField(max_length=150, required=False,
                                          allow_blank=True, allow_null=True)

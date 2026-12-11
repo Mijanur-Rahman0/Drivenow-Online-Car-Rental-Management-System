@@ -298,3 +298,8 @@ class ApiFlowTests(APITestCase):
         data_uri = encode_image_data(img_path)
         self.assertIsNotNone(data_uri)
         self.assertTrue(data_uri.startswith('data:image/'))
+
+    def test_booking_duration_limit_max_30(self):
+        self._login('u@x.com', 'userpass1')
+        too_long = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 31}, format='json')
+        self.assertEqual(too_long.status_code, 400)
