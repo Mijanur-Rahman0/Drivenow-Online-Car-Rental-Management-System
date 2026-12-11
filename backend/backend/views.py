@@ -302,6 +302,14 @@ def process_payment(request):
         return _error('This payment has already been processed.')
 
     if request.data.get('action', 'success') == 'success':
+        # Re-read car state right before confirming (djongo has no select_for_update)
+        car = Car.objects.get(pk=booking.car_id)
+        if car.active_booking(exclude_booking=booking) or not car.availability:
+            payment.payment_status = 'failed'
+            payment.save()
+            booking.booking_status = 'cancelled'
+            booking.save()
+            return _error('Sorry, this car was just booked by another customer.')
         payment.mark_success()
         message = 'Payment successful!'
     else:
@@ -398,7 +406,8 @@ def admin_booking_action(request, booking_id, action):
             return _error('Completed bookings cannot be approved.')
         if booking.booking_status == 'confirmed':
             return _error('Booking is already confirmed.')
-        if not booking.car.availability:
+        car = Car.objects.get(pk=booking.car_id)
+        if car.active_booking(exclude_booking=booking) or not car.availability:
             return _error('Car is currently booked and not available.')
         booking.confirm()
         message = f'Booking #{booking.id} confirmed.'

@@ -182,3 +182,29 @@ class ApiFlowTests(APITestCase):
         self.assertEqual(patched.data['price'], 9999.0)
         car = Car.objects.get(id=cid)
         self.assertEqual(float(car.price), 9999.0)
+
+    def test_double_booking_prevented_on_payment(self):
+        UserProfile.objects.create_user('u2@x.com', 'User Two', 'userpass2')
+
+        # U1 creates pending booking
+        self._login('u@x.com', 'userpass1')
+        b1 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 2}, format='json').data['id']
+
+        # U2 creates pending booking for same car before U1 pays
+        self._login('u2@x.com', 'userpass2')
+        b2 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        # U1 pays successfully -> confirmed
+        self._login('u@x.com', 'userpass1')
+        p1 = self.client.post('/api/payments/process/', {'booking_id': b1, 'action': 'success'}, format='json')
+        self.assertEqual(p1.status_code, 200)
+        self.assertEqual(p1.data['booking']['booking_status'], 'confirmed')
+
+        # U2 pays successfully -> 400 and cancelled without freeing the car
+        self._login('u2@x.com', 'userpass2')
+        p2 = self.client.post('/api/payments/process/', {'booking_id': b2, 'action': 'success'}, format='json')
+        self.assertEqual(p2.status_code, 400)
+        self.assertEqual(p2.data['detail'], 'Sorry, this car was just booked by another customer.')
+
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)

@@ -108,6 +108,12 @@ class Car(models.Model):
         self.availability = True
         self.save()
 
+    def active_booking(self, exclude_booking=None):
+        qs = self.bookings.filter(booking_status='confirmed')
+        if exclude_booking is not None:
+            qs = qs.exclude(pk=exclude_booking.pk)
+        return qs.first()
+
 
 # ─────────────────────────────────────────────────────────────
 # BOOKING (UPDATED ROUTE LOGIC)
@@ -259,7 +265,6 @@ class Payment(models.Model):
         self.payment_status = 'success'
         self.save()
         self.booking.confirm()
-        self.booking.car.mark_booked()
 
     def mark_failed(self):
         self.payment_status = 'failed'
