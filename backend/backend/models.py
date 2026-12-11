@@ -66,6 +66,9 @@ class Car(models.Model):
         ('Dhaka → Noakhali',   'Dhaka → Noakhali'),
         ('Dhaka → Sylhet',     'Dhaka → Sylhet'),
         ('Dhaka → Khulna',     'Dhaka → Khulna'),
+        ("Dhaka → Cox's Bazar", "Dhaka → Cox's Bazar"),
+        ('Dhaka → Rajshahi',   'Dhaka → Rajshahi'),
+        ('Dhaka → Barisal',    'Dhaka → Barisal'),
     ]
 
     car_name     = models.CharField(max_length=100)
@@ -107,6 +110,12 @@ class Car(models.Model):
     def mark_available(self):
         self.availability = True
         self.save()
+
+    def active_booking(self, exclude_booking=None):
+        qs = self.bookings.filter(booking_status='confirmed')
+        if exclude_booking is not None:
+            qs = qs.exclude(pk=exclude_booking.pk)
+        return qs.first()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -170,7 +179,7 @@ class Booking(models.Model):
     
         if not isinstance(price, Decimal):
             price = Decimal(str(price))
-        return float(price) * self.duration
+        return (price * Decimal(self.duration)).quantize(Decimal('0.01'))
 
     def confirm(self):
         
@@ -180,16 +189,19 @@ class Booking(models.Model):
         self.save()
 
     def cancel(self):
+        was_confirmed = (self.booking_status == 'confirmed')
         self.booking_status = 'cancelled'
-        self.car.mark_available()
         self.save()
+        if was_confirmed and not self.car.active_booking(exclude_booking=self):
+            self.car.mark_available()
 
     def complete(self):
-
+        was_confirmed = (self.booking_status == 'confirmed')
         self.booking_status = 'completed'
         self.return_time = timezone.now()
-        self.car.mark_available()
         self.save()
+        if was_confirmed and not self.car.active_booking(exclude_booking=self):
+            self.car.mark_available()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -256,7 +268,6 @@ class Payment(models.Model):
         self.payment_status = 'success'
         self.save()
         self.booking.confirm()
-        self.booking.car.mark_booked()
 
     def mark_failed(self):
         self.payment_status = 'failed'

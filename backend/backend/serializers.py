@@ -9,6 +9,7 @@ from decimal import Decimal
 from django.core.files.storage import default_storage
 from rest_framework import serializers
 
+from .image_utils import encode_image_data
 from .models import UserProfile, Car, Booking, Payment, CarLocation
 
 
@@ -22,6 +23,13 @@ def _safe_decimal(value):
         return float(str(value))
     except (TypeError, ValueError):
         return 0.0
+
+
+class SafeDecimalField(serializers.DecimalField):
+    """Writable DecimalField that handles bson.Decimal128 and outputs a JSON float."""
+
+    def to_representation(self, value):
+        return _safe_decimal(value)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -94,8 +102,8 @@ class CarSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     # read: original file name stored in the DB (e.g. "car1.png")
     image_name = serializers.SerializerMethodField()
-    # Safe price — handles bson.Decimal128 from MongoDB
-    price = serializers.SerializerMethodField()
+    # Writable decimal on input (required on create), JSON float on output
+    price = SafeDecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0'))
 
     class Meta:
         model = Car
@@ -103,9 +111,6 @@ class CarSerializer(serializers.ModelSerializer):
             'id', 'car_name', 'model', 'price', 'availability', 'description',
             'route', 'allow_custom_route', 'image_path', 'image_url', 'image_name',
         ]
-
-    def get_price(self, obj):
-        return _safe_decimal(obj.price)
 
     def get_image_url(self, obj):
         request = self.context.get('request')
@@ -121,35 +126,7 @@ class CarSerializer(serializers.ModelSerializer):
 
     def _encode_image_data(self, uploaded_file):
         """Convert uploaded image to a compact base64 Data URI persisted in MongoDB."""
-        import base64
-        import io
-        if not uploaded_file:
-            return None
-        try:
-            uploaded_file.seek(0)
-            raw = uploaded_file.read()
-            uploaded_file.seek(0)
-        except Exception:
-            return None
-
-        try:
-            from PIL import Image
-            img = Image.open(io.BytesIO(raw))
-            img.thumbnail((1000, 1000))
-            buf = io.BytesIO()
-            if img.mode in ('RGBA', 'LA', 'P'):
-                img.save(buf, format='PNG', optimize=True)
-                mime = 'image/png'
-            else:
-                img = img.convert('RGB')
-                img.save(buf, format='JPEG', quality=82, optimize=True)
-                mime = 'image/jpeg'
-            b64 = base64.b64encode(buf.getvalue()).decode('ascii')
-            return f'data:{mime};base64,{b64}'
-        except Exception:
-            mime = getattr(uploaded_file, 'content_type', None) or 'image/jpeg'
-            b64 = base64.b64encode(raw).decode('ascii')
-            return f'data:{mime};base64,{b64}'
+        return encode_image_data(uploaded_file)
 
     def create(self, validated_data):
         uploaded = validated_data.get('image_path')
@@ -165,6 +142,14 @@ class CarSerializer(serializers.ModelSerializer):
 
     def get_image_name(self, obj):
         return os.path.basename(obj.image_path.name) if obj.image_path else None
+
+    def to_internal_value(self, data):
+        if hasattr(data, 'get'):
+            raw_route = data.get('route')
+            if isinstance(raw_route, str):
+                data = data.copy()
+                data['route'] = raw_route.replace('->', '→').strip()
+        return super().to_internal_value(data)
 
     def validate_route(self, value):
         return value or None          # '' -> None (same as the original admin form)
@@ -209,7 +194,7 @@ class BookingSerializer(serializers.ModelSerializer):
     car = CarSerializer(read_only=True)
     payment = serializers.SerializerMethodField()
     final_route = serializers.CharField(read_only=True)
-    total_cost = serializers.FloatField(read_only=True)
+    total_cost = SafeDecimalField(max_digits=12, decimal_places=2, read_only=True)
 
     class Meta:
         model = Booking
@@ -227,6 +212,6 @@ class BookingSerializer(serializers.ModelSerializer):
 
 class BookingCreateSerializer(serializers.Serializer):
     car_id = serializers.IntegerField()
-    duration = serializers.IntegerField(min_value=1, max_value=365, default=1)
+    duration = serializers.IntegerField(min_value=1, max_value=30, default=1)
     custom_route = serializers.CharField(max_length=150, required=False,
                                          allow_blank=True, allow_null=True)

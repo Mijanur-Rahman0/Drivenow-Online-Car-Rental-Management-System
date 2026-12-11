@@ -302,6 +302,14 @@ def process_payment(request):
         return _error('This payment has already been processed.')
 
     if request.data.get('action', 'success') == 'success':
+        # Re-read car state right before confirming (djongo has no select_for_update)
+        car = Car.objects.get(pk=booking.car_id)
+        if car.active_booking(exclude_booking=booking) or not car.availability:
+            payment.payment_status = 'failed'
+            payment.save()
+            booking.booking_status = 'cancelled'
+            booking.save()
+            return _error('Sorry, this car was just booked by another customer.')
         payment.mark_success()
         message = 'Payment successful!'
     else:
@@ -398,18 +406,21 @@ def admin_booking_action(request, booking_id, action):
             return _error('Completed bookings cannot be approved.')
         if booking.booking_status == 'confirmed':
             return _error('Booking is already confirmed.')
-        if not booking.car.availability:
+        car = Car.objects.get(pk=booking.car_id)
+        if car.active_booking(exclude_booking=booking) or not car.availability:
             return _error('Car is currently booked and not available.')
         booking.confirm()
         message = f'Booking #{booking.id} confirmed.'
     elif action == 'cancel':
+        if booking.booking_status == 'cancelled':
+            return _error('Booking is already cancelled.')
         if booking.booking_status == 'completed':
             return _error('Completed bookings cannot be cancelled.')
         booking.cancel()
         message = f'Booking #{booking.id} cancelled.'
     elif action == 'complete':
-        if booking.booking_status == 'cancelled':
-            return _error('Cancelled bookings cannot be completed.')
+        if booking.booking_status != 'confirmed':
+            return _error('Only confirmed bookings can be completed.')
         booking.complete()
         message = f'Booking #{booking.id} completed.'
     else:
@@ -431,8 +442,11 @@ def admin_users(request):
 @permission_classes([IsSuperUser])
 def admin_user_toggle(request, user_id):
     user = get_object_or_404(UserProfile, id=user_id)
+    if user.pk == request.user.pk and user.account_status == 'active':
+        return _error('You cannot deactivate your own account.')
     if user.account_status == 'active':
         user.account_status = 'inactive'
+        Token.objects.filter(user=user).delete()
         message = f'User "{user.name}" deactivated.'
     else:
         user.account_status = 'active'

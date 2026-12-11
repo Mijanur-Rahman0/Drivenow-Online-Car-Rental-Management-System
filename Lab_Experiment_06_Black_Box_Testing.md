@@ -157,7 +157,7 @@ For a complete and thorough test coverage of the **DriveNow Car Rental Managemen
 
 | Test Case ID | Input Condition | Tested Class | Test Input Values | Expected Output | Actual Output | Result |
 | :---: | :--- | :--- | :--- | :--- | :--- | :---: |
-| **TC-M2-01** | Valid Admin Login | $V_1, V_2, V_3$ | `email`: "admin@drivenow.com"<br>`password`: "adminpassword123" | HTTP 200 OK; Auth token and user object saved in session; Redirect to `/admin` | HTTP 200 OK; Token received; Admin dashboard loads | **Pass** |
+| **TC-M2-01** | Valid Admin Login | $V_1, V_2, V_3$ | `email`: "admin@drivenow.com"<br>`password`: "********" | HTTP 200 OK; Auth token and user object saved in session; Redirect to `/admin` | HTTP 200 OK; Token received; Admin dashboard loads | **Pass** |
 | **TC-M2-02** | Valid Customer Login | $V_1, V_2$ | `email`: "customer@gmail.com"<br>`password`: "cust123456" | HTTP 200 OK; Redirected to customer `/dashboard` | HTTP 200 OK; Successfully logged in to customer dashboard | **Pass** |
 | **TC-M2-03** | Unregistered Email | $I_1$ | `email`: "ghost@unknown.com"<br>`password`: "AnyPass123" | HTTP 400 Bad Request; Error alert: "Invalid email or password." | HTTP 400: `{"detail":"Invalid credentials"}` displayed as toast error | **Pass** |
 | **TC-M2-04** | Wrong Password | $I_3$ | `email`: "admin@drivenow.com"<br>`password`: "WrongPass" | HTTP 400 Bad Request; Error alert: "Invalid email or password." | HTTP 400: Authentication failed; Prompt to re-enter | **Pass** |

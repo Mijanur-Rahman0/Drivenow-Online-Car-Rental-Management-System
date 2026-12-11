@@ -159,3 +159,158 @@ class ApiFlowTests(APITestCase):
         self.assertEqual(self.client.post(f'/api/admin/users/{uid}/toggle/').data['user']['account_status'], 'inactive')
         pays = self.client.get('/api/admin/payments/').data
         self.assertEqual(pays[0]['car_name'], 'NOAH')
+
+    def test_car_price_create_update_and_required(self):
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        # Missing price -> 400
+        missing = self.client.post('/api/admin/cars/', {
+            'car_name': 'Vezel', 'model': '2021', 'route': 'Dhaka → Sylhet',
+        }, format='multipart')
+        self.assertEqual(missing.status_code, 400)
+
+        # Create with price (string in multipart, like the frontend form)
+        created = self.client.post('/api/admin/cars/', {
+            'car_name': 'Vezel', 'model': '2021', 'price': '4200.50', 'route': 'Dhaka → Sylhet',
+        }, format='multipart')
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.data['price'], 4200.5)
+        cid = created.data['id']
+
+        # PATCH price and verify in DB
+        patched = self.client.patch(f'/api/admin/cars/{cid}/', {'price': '9999'}, format='json')
+        self.assertEqual(patched.status_code, 200, patched.content)
+        self.assertEqual(patched.data['price'], 9999.0)
+        car = Car.objects.get(id=cid)
+        self.assertEqual(float(car.price), 9999.0)
+
+    def test_double_booking_prevented_on_payment(self):
+        UserProfile.objects.create_user('u2@x.com', 'User Two', 'userpass2')
+
+        # U1 creates pending booking
+        self._login('u@x.com', 'userpass1')
+        b1 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 2}, format='json').data['id']
+
+        # U2 creates pending booking for same car before U1 pays
+        self._login('u2@x.com', 'userpass2')
+        b2 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        # U1 pays successfully -> confirmed
+        self._login('u@x.com', 'userpass1')
+        p1 = self.client.post('/api/payments/process/', {'booking_id': b1, 'action': 'success'}, format='json')
+        self.assertEqual(p1.status_code, 200)
+        self.assertEqual(p1.data['booking']['booking_status'], 'confirmed')
+
+        # U2 pays successfully -> 400 and cancelled without freeing the car
+        self._login('u2@x.com', 'userpass2')
+        p2 = self.client.post('/api/payments/process/', {'booking_id': b2, 'action': 'success'}, format='json')
+        self.assertEqual(p2.status_code, 400)
+        self.assertEqual(p2.data['detail'], 'Sorry, this car was just booked by another customer.')
+
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)
+
+    def test_cancelling_or_failing_pending_booking_keeps_car_booked(self):
+        UserProfile.objects.create_user('u2@x.com', 'User Two', 'userpass2')
+        UserProfile.objects.create_user('u3@x.com', 'User Three', 'userpass3')
+
+        self._login('u@x.com', 'userpass1')
+        b1 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+        self._login('u2@x.com', 'userpass2')
+        b2 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+        self._login('u3@x.com', 'userpass3')
+        b3 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        # U1 confirms
+        self._login('u@x.com', 'userpass1')
+        self.assertEqual(
+            self.client.post('/api/payments/process/', {'booking_id': b1, 'action': 'success'}, format='json').status_code,
+            200,
+        )
+
+        # U2 payment fails -> car must remain unavailable
+        self._login('u2@x.com', 'userpass2')
+        fail_res = self.client.post('/api/payments/process/', {'booking_id': b2, 'action': 'fail'}, format='json')
+        self.assertEqual(fail_res.status_code, 200)
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)
+
+        # Admin cancels U3 -> car must remain unavailable; second cancel returns 400
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        c1 = self.client.post(f'/api/admin/bookings/{b3}/cancel/')
+        self.assertEqual(c1.status_code, 200)
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)
+        c2 = self.client.post(f'/api/admin/bookings/{b3}/cancel/')
+        self.assertEqual(c2.status_code, 400)
+        self.assertEqual(c2.data['detail'], 'Booking is already cancelled.')
+
+    def test_deactivated_user_token_rejected_and_admin_cannot_deactivate_self(self):
+        user_data = self._login('u@x.com', 'userpass1')
+        user_token = user_data['token']
+        self.assertEqual(self.client.get('/api/bookings/').status_code, 200)
+
+        # Admin cannot deactivate self
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        self_toggle = self.client.post(f'/api/admin/users/{self.admin.id}/toggle/')
+        self.assertEqual(self_toggle.status_code, 400)
+
+        # Admin deactivates user -> user's existing token is deleted & rejected
+        res = self.client.post(f'/api/admin/users/{self.user.id}/toggle/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['user']['account_status'], 'inactive')
+
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + user_token)
+        next_req = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json')
+        self.assertIn(next_req.status_code, (401, 403))
+
+    def test_pending_booking_cannot_be_completed_directly(self):
+        self._login('u@x.com', 'userpass1')
+        bid = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        res = self.client.post(f'/api/admin/bookings/{bid}/complete/')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['detail'], 'Only confirmed bookings can be completed.')
+
+        detail = self.client.get('/api/admin/bookings/').data[0]
+        self.assertEqual(detail['booking_status'], 'pending')
+
+    def test_route_normalization_and_extended_choices(self):
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        # ASCII arrow "->" normalizes to "→"
+        ok1 = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': 'Dhaka -> Sylhet'}, format='json')
+        self.assertEqual(ok1.status_code, 200, ok1.content)
+        self.assertEqual(ok1.data['route'], 'Dhaka → Sylhet')
+
+        # New seeded route choices are accepted
+        ok2 = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': "Dhaka → Cox's Bazar"}, format='json')
+        self.assertEqual(ok2.status_code, 200, ok2.content)
+        self.assertEqual(ok2.data['route'], "Dhaka → Cox's Bazar")
+
+        # Invalid route is still rejected
+        bad = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': 'Nowhere'}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+    def test_encode_image_data_from_frontend_public_images(self):
+        from pathlib import Path
+        from .image_utils import encode_image_data
+        img_path = Path(__file__).resolve().parent.parent.parent / 'frontend' / 'public' / 'images' / 'car1.png'
+        data_uri = encode_image_data(img_path)
+        self.assertIsNotNone(data_uri)
+        self.assertTrue(data_uri.startswith('data:image/'))
+
+    def test_booking_duration_limit_max_30(self):
+        self._login('u@x.com', 'userpass1')
+        too_long = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 31}, format='json')
+        self.assertEqual(too_long.status_code, 400)
+
+    def test_total_cost_uses_decimal_internally(self):
+        from decimal import Decimal
+        from .models import Booking, Payment
+        car = Car.objects.create(car_name='DecimalCar', model='2023', price=Decimal('19.99'))
+        booking = Booking.objects.create(user=self.user, car=car, duration=3)
+        self.assertIsInstance(booking.total_cost, Decimal)
+        self.assertEqual(booking.total_cost, Decimal('59.97'))
+        payment = Payment.objects.create(booking=booking, amount=booking.total_cost)
+        self.assertIsInstance(payment.amount, Decimal)
+        self.assertEqual(payment.amount, Decimal('59.97'))

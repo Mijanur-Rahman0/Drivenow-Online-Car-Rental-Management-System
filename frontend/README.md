@@ -10,7 +10,7 @@ Stack: React 18 · React Router 6 · Tailwind CSS 3 · Vite · plain JavaScript 
    npm install
    npm run dev          # http://localhost:5173
    ```
-3. Backend অন্য address এ থাকলে `.env` ফাইলে VITE_API_BASE বদলান (.env.example দেখুন)।
+3. Backend অন্য address এ থাকলে `.env` ফাইলে `VITE_API_BASE` এবং tracking service-এর জন্য `VITE_TRACKING_URL` বদলান (`.env.example` ও `.env.production` দেখুন)।
 
 Production build: `npm run build` → dist/ (SPA, তাই hosting এ সব route index.html এ fallback করাতে হবে)।
 
