@@ -52,10 +52,14 @@ DriveNow is a full-stack, enterprise-grade Car Rental Management System develope
 ## 🛠️ Tech Stack & Architecture
 
 ### Backend
-- **Framework:** Python 3.12 / Django 5.x & Django REST Framework (DRF)
-- **Database:** MongoDB (via Djongo / PyMongo) with automatic fallback to SQLite3
-- **Authentication:** Token Authentication (`rest_framework.authtoken`) & Custom User Model (`UserProfile`)
-- **File Handling:** Multipart/form-data parser for car images stored in media directories
+- **Framework:** Python 3.11 / Django 3.2.25 & Django REST Framework 3.14 (DRF)
+- **Database:** MongoDB only (via `djongo==1.3.6` / `pymongo==3.12.3`). SQLite3 is used **only** for running automated unit tests via `car_rental_project.test_settings`.
+- **Authentication:** Custom `ActiveTokenAuthentication` (`rest_framework.authtoken`) & Custom User Model (`UserProfile`)
+- **File Handling:** Multipart/form-data parser with Pillow compression persisted to MongoDB (`Car.image_data`) and served at `/api/cars/<id>/image/`
+
+### Tracking Microservice (`tracking_service/`)
+- **Runtime:** Node.js (Express 5 + Socket.IO + MongoDB driver)
+- **Authentication:** Reuses Django DRF tokens from MongoDB (`authtoken_token` + `backend_userprofile`), enforces admin/booking-owner access, and restricts CORS via `ALLOWED_ORIGINS`.
 
 ### Frontend
 - **Framework:** React 18 (SPA) powered by Vite build tool
@@ -110,29 +114,42 @@ Drivenow-Car-Rental-Management-System/
 ## ⚙️ Getting Started & Installation
 
 ### Prerequisites
-- **Python:** 3.10+ installed
+- **Python:** 3.11 installed
 - **Node.js:** v18+ & npm installed
-- **MongoDB:** (Optional) Local MongoDB service running on `mongodb://localhost:27017` (auto-falls back to SQLite if MongoDB is absent)
+- **MongoDB:** Local or Atlas MongoDB instance (`MONGODB_URI`, defaults to `mongodb://localhost:27017`)
 
 ### 1. Backend Setup (Django REST Framework)
 Open a terminal in the root directory:
 ```bash
 cd backend
 
+# Copy example env and set DJANGO_DEBUG=1 for local dev
+cp .env.example .env
+
 # Create and activate virtual environment
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate       # On Windows: .venv\Scripts\activate
 
 # Install dependencies
 pip install -r requirements.txt
 
 # Run migrations
-python3 manage.py migrate
+python manage.py migrate
 
-# Start backend server
-python3 manage.py runserver
+# Start backend server (set DJANGO_DEBUG=1 in backend/.env)
+python manage.py runserver
 ```
 The backend API will start at `http://127.0.0.1:8000/`.
+
+### Running Tests (SQLite in-memory, no MongoDB required)
+```bash
+cd backend
+python manage.py makemigrations --check --dry-run --settings=car_rental_project.test_settings
+python manage.py test backend --settings=car_rental_project.test_settings
+
+cd ../tracking_service
+npm test
+```
 
 ### 2. Database Seeding (Optional but Recommended)
 To seed initial vehicles, routes, and admin users into the database:
@@ -171,17 +188,27 @@ The client app will launch at `http://localhost:5173/`.
 | `POST` | `/api/auth/login/` | User token login | Public |
 | `POST` | `/api/auth/admin-login/`| Superuser token login | Public |
 | `GET` | `/api/auth/me/` | Current user profile | Authenticated |
-| `GET` | `/api/cars/` | List all available vehicles | Public |
+| `GET` | `/api/health/` | Service & MongoDB health check | Public |
+| `GET` | `/api/cars/` | List all vehicles | Public |
 | `GET` | `/api/cars/<id>/` | Detailed car specification | Public |
+| `GET` | `/api/cars/<id>/image/` | Serve persisted car image | Public |
+| `GET` | `/api/cars/<id>/location/` | Get car location | Auth / Owner |
 | `GET` | `/api/routes/` | Active routes & car counts | Public |
 | `GET` / `POST` | `/api/bookings/` | Get user bookings / Create booking | Authenticated |
+| `GET` | `/api/bookings/<id>/` | Booking details | Owner |
+| `POST` | `/api/bookings/<id>/return/` | Return rented car | Owner |
 | `POST` | `/api/payments/process/`| Process booking payment | Authenticated |
 | `GET` | `/api/admin/stats/` | Dashboard metrics | Admin Only |
 | `GET` / `POST` | `/api/admin/cars/` | View / Add fleet vehicle | Admin Only |
 | `PATCH` / `DELETE`| `/api/admin/cars/<id>/`| Edit vehicle details / Delete | Admin Only |
 | `POST` | `/api/admin/cars/<id>/toggle/`| Toggle availability | Admin Only |
+| `GET` | `/api/admin/bookings/` | List all bookings | Admin Only |
 | `POST` | `/api/admin/bookings/<id>/<action>/`| Approve, cancel, complete booking | Admin Only |
+| `GET` | `/api/admin/users/` | List all users | Admin Only |
 | `POST` | `/api/admin/users/<id>/toggle/` | Activate or deactivate user | Admin Only |
+| `GET` | `/api/admin/payments/` | List all payments | Admin Only |
+| `GET` | `/api/admin/locations/` | List all car locations | Admin Only |
+| `POST` | `/api/admin/locations/<id>/update/` | Update car location | Admin Only |
 
 ---
 
