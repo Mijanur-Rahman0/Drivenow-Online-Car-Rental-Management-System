@@ -6,26 +6,37 @@ const { Server } = require('socket.io');
 const { MongoClient } = require('mongodb');
 const { SimulationEngine } = require('./simulation_engine');
 const { ROUTES, DHAKA_CITY_ROUTE } = require('./routes_data');
+const { createAuthHandlers } = require('./auth');
 
 const PORT = process.env.PORT || process.env.TRACKING_PORT || 5001;
 const MONGO_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017';
 const BACKEND_URL = (process.env.BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 const DB_NAME = 'car_rental_db';
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 const app = express();
-app.use(cors({ origin: '*' }));
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+    return cb(new Error('Not allowed by CORS'));
+  },
+}));
 app.use(express.json());
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST']
   }
 });
 
 let db = null;
 let simulationEngine = null;
+const { authenticate, requireAuth, requireAdmin, canAccessRental } = createAuthHandlers(() => db);
 
 // Connect to MongoDB
 async function initMongo() {
@@ -61,12 +72,30 @@ async function resumeActiveRentals() {
 // ─────────────────────────────────────────────────────────────
 // SOCKET.IO REAL-TIME CONNECTION
 // ─────────────────────────────────────────────────────────────
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake?.auth?.token;
+    if (!token) return next(new Error('Authentication required'));
+    const user = await authenticate(token);
+    if (!user) return next(new Error('Invalid or inactive token'));
+    socket.user = user;
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+});
+
 io.on('connection', (socket) => {
   console.log(`[Socket.IO] Client connected: ${socket.id}`);
 
   // Customer or Admin joins rental specific room
   socket.on('join:rental', async ({ rentalId, token }) => {
     if (!rentalId) return;
+    const user = socket.user || (token ? await authenticate(token) : null);
+    if (!user || !(await canAccessRental(user, rentalId))) {
+      socket.emit('tracking:error', { error: 'Forbidden' });
+      return;
+    }
     const room = `rental_${rentalId}`;
     socket.join(room);
     console.log(`[Socket.IO] Client ${socket.id} joined room: ${room}`);
@@ -106,7 +135,7 @@ io.on('connection', (socket) => {
 // ─────────────────────────────────────────────────────────────
 
 // Start or resume tracking for a rental
-app.post('/api/tracking/start/:rentalId', async (req, res) => {
+app.post('/api/tracking/start/:rentalId', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { rentalId } = req.params;
     const { carId, routeName, speed } = req.body;
@@ -131,14 +160,14 @@ app.post('/api/tracking/start/:rentalId', async (req, res) => {
 });
 
 // Pause tracking
-app.post('/api/tracking/pause/:rentalId', (req, res) => {
+app.post('/api/tracking/pause/:rentalId', requireAuth, requireAdmin, (req, res) => {
   const { rentalId } = req.params;
   const ok = simulationEngine.pauseTracking(rentalId);
   res.json({ success: ok, message: ok ? 'Tracking paused' : 'Rental not actively running' });
 });
 
 // Adjust simulation speed (1x, 2x, 5x)
-app.post('/api/tracking/speed/:rentalId', (req, res) => {
+app.post('/api/tracking/speed/:rentalId', requireAuth, requireAdmin, (req, res) => {
   const { rentalId } = req.params;
   const { speed } = req.body;
   const ok = simulationEngine.setSpeed(rentalId, speed);
@@ -146,7 +175,7 @@ app.post('/api/tracking/speed/:rentalId', (req, res) => {
 });
 
 // Stop tracking (upon rental completion)
-app.post('/api/tracking/stop/:rentalId', async (req, res) => {
+app.post('/api/tracking/stop/:rentalId', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { rentalId } = req.params;
     await simulationEngine.stopTracking(rentalId);
@@ -157,7 +186,7 @@ app.post('/api/tracking/stop/:rentalId', async (req, res) => {
 });
 
 // Get all tracked vehicles (for Admin Fleet Dashboard) - MUST be declared before :rentalId
-app.get('/api/tracking/vehicles', async (req, res) => {
+app.get('/api/tracking/vehicles', requireAuth, requireAdmin, async (req, res) => {
   try {
     const trackings = await db.collection('car_trackings').find({}).toArray();
     const cars = await db.collection('backend_car').find({}).toArray();
@@ -209,9 +238,12 @@ app.get('/api/tracking/vehicles', async (req, res) => {
 });
 
 // Get location history (breadcrumbs & polyline points)
-app.get('/api/tracking/:rentalId/history', async (req, res) => {
+app.get('/api/tracking/:rentalId/history', requireAuth, async (req, res) => {
   try {
     const { rentalId } = req.params;
+    if (!(await canAccessRental(req.user, rentalId))) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const history = await db.collection('car_tracking_histories')
       .find({ rentalId: Number(rentalId) })
       .sort({ timestamp: 1 })
@@ -224,9 +256,12 @@ app.get('/api/tracking/:rentalId/history', async (req, res) => {
 });
 
 // Get current live tracking details for a single rental
-app.get('/api/tracking/:rentalId', async (req, res) => {
+app.get('/api/tracking/:rentalId', requireAuth, async (req, res) => {
   try {
     const { rentalId } = req.params;
+    if (!(await canAccessRental(req.user, rentalId))) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     let tracking = await db.collection('car_trackings').findOne({ rentalId: Number(rentalId) });
     if (!tracking) {
       const booking = await db.collection('backend_booking').findOne({ id: Number(rentalId) });
@@ -247,7 +282,7 @@ app.get('/api/tracking/:rentalId', async (req, res) => {
 });
 
 // Static parking locations: get all cars with their parking spots
-app.get('/api/static-locations/cars', async (req, res) => {
+app.get('/api/static-locations/cars', requireAuth, requireAdmin, async (req, res) => {
   try {
     const cars = await db.collection('backend_car').find({}).toArray();
     const parkings = await db.collection('car_static_parking').find({}).toArray();
@@ -280,7 +315,7 @@ app.get('/api/static-locations/cars', async (req, res) => {
 });
 
 // Update static parking location for a car
-app.post('/api/static-locations/update', async (req, res) => {
+app.post('/api/static-locations/update', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { carId, longitude, latitude, address } = req.body;
     if (!carId || longitude === undefined || latitude === undefined) {

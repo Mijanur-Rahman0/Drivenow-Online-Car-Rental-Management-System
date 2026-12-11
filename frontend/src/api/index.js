@@ -1,7 +1,7 @@
 /**
  * Every backend endpoint as a small function — pages never write URLs by hand.
  */
-import { request } from './client';
+import { request, session } from './client';
 
 export const api = {
   // auth
@@ -28,8 +28,10 @@ export const api = {
   // real-time vehicle tracking simulation
   tracking: (() => {
     const base = (import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, '');
-    const trackFetch = async (path, options) => {
-      const res = await fetch(`${base}${path}`, options);
+    const trackFetch = async (path, options = {}) => {
+      const headers = { ...(options.headers || {}) };
+      if (session.token) headers.Authorization = `Token ${session.token}`;
+      const res = await fetch(`${base}${path}`, { ...options, headers });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || data?.detail || `Tracking request failed (${res.status})`);
       return data;

@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../api';
+import { session } from '../api/client';
 import { getRouteForBooking, calculateDistanceKm } from '../utils/routes';
 import { X, Navigation, Gauge, Compass, MapPin, Clock } from 'lucide-react';
 
@@ -132,6 +133,7 @@ export default function UserTrackingModal({ booking, onClose }) {
     loadTracking();
 
     const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''), {
+      auth: { token: session.token },
       reconnectionAttempts: 2,
       timeout: 4000,
     });
@@ -142,7 +144,7 @@ export default function UserTrackingModal({ booking, onClose }) {
         clearInterval(simTimer);
         simTimer = null;
       }
-      socket.emit('join:rental', { rentalId: booking.id });
+      socket.emit('join:rental', { rentalId: booking.id, token: session.token });
     });
 
     socket.on('location:update', (payload) => {

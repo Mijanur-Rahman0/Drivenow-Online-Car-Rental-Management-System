@@ -5,6 +5,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents 
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../../api';
+import { session } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { carImage, FALLBACK_IMAGE } from '../../utils/format';
 import { getRouteForBooking, calculateDistanceKm } from '../../utils/routes';
@@ -226,6 +227,7 @@ export default function AdminTracking() {
 
     // Connect to Socket.IO tracking server
     const socket = io((import.meta.env.VITE_TRACKING_URL || 'http://localhost:5001').replace(/\/$/, ''), {
+      auth: { token: session.token },
       reconnectionAttempts: 2,
       timeout: 4000,
     });
