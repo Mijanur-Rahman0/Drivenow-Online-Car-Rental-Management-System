@@ -1,3 +1,7 @@
+import os
+
+os.environ.setdefault('DJANGO_DEBUG', '1')
+
 from .settings import *  # noqa
 
 DATABASES = {

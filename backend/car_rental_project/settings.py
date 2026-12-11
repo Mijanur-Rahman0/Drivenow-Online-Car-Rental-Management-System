@@ -7,19 +7,28 @@ server over HTTP using JSON + Token authentication.
 
 from pathlib import Path
 import os
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
-SECRET_KEY = os.environ.get(
-    'DJANGO_SECRET_KEY',
-    'django-insecure-car-rental-2024-university-project-secret-key-change-in-production',
-)
+DEBUG = os.environ.get('DJANGO_DEBUG', '0') == '1'
 
-DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = 'django-insecure-local-dev-only-key'
+    else:
+        raise ImproperlyConfigured('DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is off.')
 
-ALLOWED_HOSTS = ['*']
+_hosts_env = os.environ.get('DJANGO_ALLOWED_HOSTS', '').strip()
+if _hosts_env:
+    ALLOWED_HOSTS = [h.strip() for h in _hosts_env.split(',') if h.strip()]
+elif DEBUG:
+    ALLOWED_HOSTS = ['*']
+else:
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'drivenow-online-car-rental-management.onrender.com']
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -102,18 +111,25 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
-    'DEFAULT_RENDERER_CLASSES': [
-        'rest_framework.renderers.JSONRenderer',
-        'rest_framework.renderers.BrowsableAPIRenderer',
-    ],
+    'DEFAULT_RENDERER_CLASSES': (
+        [
+            'rest_framework.renderers.JSONRenderer',
+            'rest_framework.renderers.BrowsableAPIRenderer',
+        ]
+        if DEBUG
+        else [
+            'rest_framework.renderers.JSONRenderer',
+        ]
+    ),
 }
 
 # ─── CORS (frontend runs on a different origin/port) ─────────────────────────
-# Auth is done with an "Authorization: Token ..." header (no cookies), so
-# allowing all origins is fine during development.
-# In production set CORS_ALLOW_ALL_ORIGINS = False and list your frontend URL:
-#   CORS_ALLOWED_ORIGINS = ["https://your-frontend.example.com"]
-CORS_ALLOW_ALL_ORIGINS = True
+if DEBUG:
+    CORS_ALLOW_ALL_ORIGINS = True
+else:
+    CORS_ALLOW_ALL_ORIGINS = False
+    _cors_env = os.environ.get('CORS_ALLOWED_ORIGINS', '').strip()
+    CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors_env.split(',') if o.strip()]
 
 # ─── INTERNATIONALIZATION ─────────────────────────────────────────────────────
 LANGUAGE_CODE = 'en-us'
