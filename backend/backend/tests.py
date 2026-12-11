@@ -274,3 +274,19 @@ class ApiFlowTests(APITestCase):
 
         detail = self.client.get('/api/admin/bookings/').data[0]
         self.assertEqual(detail['booking_status'], 'pending')
+
+    def test_route_normalization_and_extended_choices(self):
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        # ASCII arrow "->" normalizes to "→"
+        ok1 = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': 'Dhaka -> Sylhet'}, format='json')
+        self.assertEqual(ok1.status_code, 200, ok1.content)
+        self.assertEqual(ok1.data['route'], 'Dhaka → Sylhet')
+
+        # New seeded route choices are accepted
+        ok2 = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': "Dhaka → Cox's Bazar"}, format='json')
+        self.assertEqual(ok2.status_code, 200, ok2.content)
+        self.assertEqual(ok2.data['route'], "Dhaka → Cox's Bazar")
+
+        # Invalid route is still rejected
+        bad = self.client.patch(f'/api/admin/cars/{self.car.id}/', {'route': 'Nowhere'}, format='json')
+        self.assertEqual(bad.status_code, 400)

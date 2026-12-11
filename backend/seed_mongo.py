@@ -51,7 +51,7 @@ def seed():
             "price": Decimal("3500.00"),
             "availability": True,
             "description": "Premium 5-seater sedan with smooth automatic transmission and full climate control.",
-            "route": "Dhaka -> Chittagong",
+            "route": "Dhaka → Chittagong",
             "allow_custom_route": True,
             "image_path": "car1.png"
         },
@@ -61,7 +61,7 @@ def seed():
             "price": Decimal("4800.00"),
             "availability": True,
             "description": "Spacious 7-seater microbus, ideal for family tours and corporate group travels.",
-            "route": "Dhaka -> Sylhet",
+            "route": "Dhaka → Sylhet",
             "allow_custom_route": True,
             "image_path": "car2.png"
         },
@@ -71,7 +71,7 @@ def seed():
             "price": Decimal("4200.00"),
             "availability": True,
             "description": "Sporty compact SUV with hybrid efficiency, cruise control, and elevated comfort.",
-            "route": "Dhaka -> Cox's Bazar",
+            "route": "Dhaka → Cox's Bazar",
             "allow_custom_route": False,
             "image_path": "car3.png"
         },
@@ -81,7 +81,7 @@ def seed():
             "price": Decimal("3800.00"),
             "availability": True,
             "description": "Executive luxury sedan with plush seating, silent cabin, and elegant finish.",
-            "route": "Dhaka -> Khulna",
+            "route": "Dhaka → Khulna",
             "allow_custom_route": True,
             "image_path": "car4.png"
         },
@@ -91,7 +91,7 @@ def seed():
             "price": Decimal("6500.00"),
             "availability": True,
             "description": "Luxury 11-seater van with dual AC, reclining seats, and massive luggage space.",
-            "route": "Dhaka -> Rajshahi",
+            "route": "Dhaka → Rajshahi",
             "allow_custom_route": True,
             "image_path": "car5.png"
         },
@@ -101,7 +101,7 @@ def seed():
             "price": Decimal("8500.00"),
             "availability": True,
             "description": "Powerful 4WD SUV designed to dominate highways and off-road destinations with safety.",
-            "route": "Dhaka -> Cox's Bazar",
+            "route": "Dhaka → Cox's Bazar",
             "allow_custom_route": True,
             "image_path": "car6.png"
         },
@@ -111,7 +111,7 @@ def seed():
             "price": Decimal("3600.00"),
             "availability": True,
             "description": "Reliable city and highway commuter car with excellent fuel economy and comfort.",
-            "route": "Dhaka -> Barisal",
+            "route": "Dhaka → Barisal",
             "allow_custom_route": False,
             "image_path": "car7.png"
         },
@@ -121,7 +121,7 @@ def seed():
             "price": Decimal("5500.00"),
             "availability": True,
             "description": "Modern smart SUV with panoramic sunroof, advanced ADAS safety, and premium leather interior.",
-            "route": "Dhaka -> Sylhet",
+            "route": "Dhaka → Sylhet",
             "allow_custom_route": True,
             "image_path": "car8.png"
         }

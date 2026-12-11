@@ -66,6 +66,9 @@ class Car(models.Model):
         ('Dhaka → Noakhali',   'Dhaka → Noakhali'),
         ('Dhaka → Sylhet',     'Dhaka → Sylhet'),
         ('Dhaka → Khulna',     'Dhaka → Khulna'),
+        ("Dhaka → Cox's Bazar", "Dhaka → Cox's Bazar"),
+        ('Dhaka → Rajshahi',   'Dhaka → Rajshahi'),
+        ('Dhaka → Barisal',    'Dhaka → Barisal'),
     ]
 
     car_name     = models.CharField(max_length=100)

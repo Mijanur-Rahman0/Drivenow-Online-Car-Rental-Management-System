@@ -170,6 +170,14 @@ class CarSerializer(serializers.ModelSerializer):
     def get_image_name(self, obj):
         return os.path.basename(obj.image_path.name) if obj.image_path else None
 
+    def to_internal_value(self, data):
+        if hasattr(data, 'get'):
+            raw_route = data.get('route')
+            if isinstance(raw_route, str):
+                data = data.copy()
+                data['route'] = raw_route.replace('->', '→').strip()
+        return super().to_internal_value(data)
+
     def validate_route(self, value):
         return value or None          # '' -> None (same as the original admin form)
 
