@@ -262,3 +262,15 @@ class ApiFlowTests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION='Token ' + user_token)
         next_req = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json')
         self.assertIn(next_req.status_code, (401, 403))
+
+    def test_pending_booking_cannot_be_completed_directly(self):
+        self._login('u@x.com', 'userpass1')
+        bid = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        res = self.client.post(f'/api/admin/bookings/{bid}/complete/')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['detail'], 'Only confirmed bookings can be completed.')
+
+        detail = self.client.get('/api/admin/bookings/').data[0]
+        self.assertEqual(detail['booking_status'], 'pending')

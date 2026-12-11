@@ -419,8 +419,8 @@ def admin_booking_action(request, booking_id, action):
         booking.cancel()
         message = f'Booking #{booking.id} cancelled.'
     elif action == 'complete':
-        if booking.booking_status == 'cancelled':
-            return _error('Cancelled bookings cannot be completed.')
+        if booking.booking_status != 'confirmed':
+            return _error('Only confirmed bookings can be completed.')
         booking.complete()
         message = f'Booking #{booking.id} completed.'
     else:
