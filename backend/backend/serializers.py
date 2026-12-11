@@ -24,6 +24,13 @@ def _safe_decimal(value):
         return 0.0
 
 
+class SafeDecimalField(serializers.DecimalField):
+    """Writable DecimalField that handles bson.Decimal128 and outputs a JSON float."""
+
+    def to_representation(self, value):
+        return _safe_decimal(value)
+
+
 # ─────────────────────────────────────────────────────────────
 # CAR LOCATION
 # ─────────────────────────────────────────────────────────────
@@ -94,8 +101,8 @@ class CarSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     # read: original file name stored in the DB (e.g. "car1.png")
     image_name = serializers.SerializerMethodField()
-    # Safe price — handles bson.Decimal128 from MongoDB
-    price = serializers.SerializerMethodField()
+    # Writable decimal on input (required on create), JSON float on output
+    price = SafeDecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0'))
 
     class Meta:
         model = Car
@@ -103,9 +110,6 @@ class CarSerializer(serializers.ModelSerializer):
             'id', 'car_name', 'model', 'price', 'availability', 'description',
             'route', 'allow_custom_route', 'image_path', 'image_url', 'image_name',
         ]
-
-    def get_price(self, obj):
-        return _safe_decimal(obj.price)
 
     def get_image_url(self, obj):
         request = self.context.get('request')

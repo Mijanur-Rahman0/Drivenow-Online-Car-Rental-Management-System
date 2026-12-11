@@ -159,3 +159,26 @@ class ApiFlowTests(APITestCase):
         self.assertEqual(self.client.post(f'/api/admin/users/{uid}/toggle/').data['user']['account_status'], 'inactive')
         pays = self.client.get('/api/admin/payments/').data
         self.assertEqual(pays[0]['car_name'], 'NOAH')
+
+    def test_car_price_create_update_and_required(self):
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        # Missing price -> 400
+        missing = self.client.post('/api/admin/cars/', {
+            'car_name': 'Vezel', 'model': '2021', 'route': 'Dhaka → Sylhet',
+        }, format='multipart')
+        self.assertEqual(missing.status_code, 400)
+
+        # Create with price (string in multipart, like the frontend form)
+        created = self.client.post('/api/admin/cars/', {
+            'car_name': 'Vezel', 'model': '2021', 'price': '4200.50', 'route': 'Dhaka → Sylhet',
+        }, format='multipart')
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.data['price'], 4200.5)
+        cid = created.data['id']
+
+        # PATCH price and verify in DB
+        patched = self.client.patch(f'/api/admin/cars/{cid}/', {'price': '9999'}, format='json')
+        self.assertEqual(patched.status_code, 200, patched.content)
+        self.assertEqual(patched.data['price'], 9999.0)
+        car = Car.objects.get(id=cid)
+        self.assertEqual(float(car.price), 9999.0)
