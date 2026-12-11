@@ -243,3 +243,22 @@ class ApiFlowTests(APITestCase):
         c2 = self.client.post(f'/api/admin/bookings/{b3}/cancel/')
         self.assertEqual(c2.status_code, 400)
         self.assertEqual(c2.data['detail'], 'Booking is already cancelled.')
+
+    def test_deactivated_user_token_rejected_and_admin_cannot_deactivate_self(self):
+        user_data = self._login('u@x.com', 'userpass1')
+        user_token = user_data['token']
+        self.assertEqual(self.client.get('/api/bookings/').status_code, 200)
+
+        # Admin cannot deactivate self
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        self_toggle = self.client.post(f'/api/admin/users/{self.admin.id}/toggle/')
+        self.assertEqual(self_toggle.status_code, 400)
+
+        # Admin deactivates user -> user's existing token is deleted & rejected
+        res = self.client.post(f'/api/admin/users/{self.user.id}/toggle/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['user']['account_status'], 'inactive')
+
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + user_token)
+        next_req = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json')
+        self.assertIn(next_req.status_code, (401, 403))

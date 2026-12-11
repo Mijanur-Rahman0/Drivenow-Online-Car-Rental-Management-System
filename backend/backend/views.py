@@ -442,8 +442,11 @@ def admin_users(request):
 @permission_classes([IsSuperUser])
 def admin_user_toggle(request, user_id):
     user = get_object_or_404(UserProfile, id=user_id)
+    if user.pk == request.user.pk and user.account_status == 'active':
+        return _error('You cannot deactivate your own account.')
     if user.account_status == 'active':
         user.account_status = 'inactive'
+        Token.objects.filter(user=user).delete()
         message = f'User "{user.name}" deactivated.'
     else:
         user.account_status = 'active'
