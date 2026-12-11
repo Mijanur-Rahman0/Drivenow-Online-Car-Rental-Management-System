@@ -11,41 +11,37 @@ from backend.models import UserProfile, Car
 
 IMAGES_DIR = Path(__file__).resolve().parent.parent / 'frontend' / 'public' / 'images'
 
-def seed():
-    print("Connecting & Seeding data to MongoDB...")
-    
-    # 1. Ensure Super Admin
-    admin_email = "admin@drivenow.com"
-    if not UserProfile.objects.filter(email=admin_email).exists():
-        admin = UserProfile.objects.create_superuser(
-            email=admin_email,
-            name="Super Admin",
-            password="adminpassword123"
-        )
-        print(f"Created Admin: {admin_email} (Pass: adminpassword123)")
+def _ensure_admin(email, name, password):
+    if not email or not password:
+        print(f"Skipping admin '{name}': email or password environment variable is not set.")
+        return
+    if not UserProfile.objects.filter(email=email).exists():
+        UserProfile.objects.create_superuser(email=email, name=name, password=password)
+        print(f"Created Admin: {email}")
     else:
-        admin = UserProfile.objects.get(email=admin_email)
+        admin = UserProfile.objects.get(email=email)
         admin.is_staff = True
         admin.is_superuser = True
         admin.account_status = 'active'
         admin.save()
-        print(f"Verified Admin: {admin_email}")
+        print(f"Verified Admin: {email}")
 
-    # Ensure Nafisa as Admin if requested
-    nafisa_email = "nafisa@gmail.com"
-    if not UserProfile.objects.filter(email=nafisa_email).exists():
-        nafisa = UserProfile.objects.create_superuser(
-            email=nafisa_email,
-            name="Nafisa Akter",
-            password="nafisapassword123"
+
+def seed():
+    print("Connecting & Seeding data to MongoDB...")
+
+    # 1. Ensure Super Admins from environment variables
+    _ensure_admin(
+        os.environ.get("SEED_ADMIN_EMAIL", "admin@drivenow.com").strip(),
+        "Super Admin",
+        os.environ.get("SEED_ADMIN_PASSWORD", "").strip(),
+    )
+    if os.environ.get("SEED_ADMIN2_EMAIL"):
+        _ensure_admin(
+            os.environ.get("SEED_ADMIN2_EMAIL", "").strip(),
+            "Secondary Admin",
+            os.environ.get("SEED_ADMIN2_PASSWORD", "").strip(),
         )
-        print(f"Created Admin: {nafisa_email} (Pass: nafisapassword123)")
-    else:
-        nafisa = UserProfile.objects.get(email=nafisa_email)
-        nafisa.is_staff = True
-        nafisa.is_superuser = True
-        nafisa.save()
-        print(f"Verified Admin: {nafisa_email}")
 
     # 2. Seed Cars
     sample_cars = [

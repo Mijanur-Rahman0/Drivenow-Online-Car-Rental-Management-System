@@ -155,18 +155,11 @@ The client app will launch at `http://localhost:5173/`.
 
 ---
 
-## 🚀 Default Credentials
+## 🚀 Admin Seeding & Credentials
 
-### Administrator Account
-- **URL:** `http://localhost:5173/admin/login`
-- **Email:** `admin@drivenow.com`
-- **Password:** `adminpassword123`
-
-### Alternative Admin (Team Member)
-- **Email:** `nafisa@gmail.com`
-- **Password:** `nafisapassword123`
-
-*(Regular users can register new accounts directly from the `/register` page).*
+- **Admin Login URL:** `http://localhost:5173/admin/login`
+- Admin accounts are **not** hardcoded. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (and optionally `SEED_ADMIN2_EMAIL` / `SEED_ADMIN2_PASSWORD`) in `backend/.env` before running `python seed_mongo.py`.
+- *(Regular users can register new accounts directly from the `/register` page).*
 
 ---
 
