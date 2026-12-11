@@ -194,7 +194,7 @@ class BookingSerializer(serializers.ModelSerializer):
     car = CarSerializer(read_only=True)
     payment = serializers.SerializerMethodField()
     final_route = serializers.CharField(read_only=True)
-    total_cost = serializers.FloatField(read_only=True)
+    total_cost = SafeDecimalField(max_digits=12, decimal_places=2, read_only=True)
 
     class Meta:
         model = Booking

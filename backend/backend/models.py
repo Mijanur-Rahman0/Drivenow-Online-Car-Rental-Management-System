@@ -179,7 +179,7 @@ class Booking(models.Model):
         # MongoDB stores Decimal as bson.Decimal128 — cast it safely
         if not isinstance(price, Decimal):
             price = Decimal(str(price))
-        return float(price) * self.duration
+        return (price * Decimal(self.duration)).quantize(Decimal('0.01'))
 
     def confirm(self):
         """Booking confirm হলে pickup_time record করা হয় এবং car booked হয়।"""

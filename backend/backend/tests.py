@@ -303,3 +303,14 @@ class ApiFlowTests(APITestCase):
         self._login('u@x.com', 'userpass1')
         too_long = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 31}, format='json')
         self.assertEqual(too_long.status_code, 400)
+
+    def test_total_cost_uses_decimal_internally(self):
+        from decimal import Decimal
+        from .models import Booking, Payment
+        car = Car.objects.create(car_name='DecimalCar', model='2023', price=Decimal('19.99'))
+        booking = Booking.objects.create(user=self.user, car=car, duration=3)
+        self.assertIsInstance(booking.total_cost, Decimal)
+        self.assertEqual(booking.total_cost, Decimal('59.97'))
+        payment = Payment.objects.create(booking=booking, amount=booking.total_cost)
+        self.assertIsInstance(payment.amount, Decimal)
+        self.assertEqual(payment.amount, Decimal('59.97'))
