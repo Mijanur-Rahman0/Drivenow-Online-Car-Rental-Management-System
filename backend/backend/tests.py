@@ -208,3 +208,38 @@ class ApiFlowTests(APITestCase):
 
         self.car.refresh_from_db()
         self.assertFalse(self.car.availability)
+
+    def test_cancelling_or_failing_pending_booking_keeps_car_booked(self):
+        UserProfile.objects.create_user('u2@x.com', 'User Two', 'userpass2')
+        UserProfile.objects.create_user('u3@x.com', 'User Three', 'userpass3')
+
+        self._login('u@x.com', 'userpass1')
+        b1 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+        self._login('u2@x.com', 'userpass2')
+        b2 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+        self._login('u3@x.com', 'userpass3')
+        b3 = self.client.post('/api/bookings/', {'car_id': self.car.id, 'duration': 1}, format='json').data['id']
+
+        # U1 confirms
+        self._login('u@x.com', 'userpass1')
+        self.assertEqual(
+            self.client.post('/api/payments/process/', {'booking_id': b1, 'action': 'success'}, format='json').status_code,
+            200,
+        )
+
+        # U2 payment fails -> car must remain unavailable
+        self._login('u2@x.com', 'userpass2')
+        fail_res = self.client.post('/api/payments/process/', {'booking_id': b2, 'action': 'fail'}, format='json')
+        self.assertEqual(fail_res.status_code, 200)
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)
+
+        # Admin cancels U3 -> car must remain unavailable; second cancel returns 400
+        self._login('admin@x.com', 'adminpass1', '/api/auth/admin-login/')
+        c1 = self.client.post(f'/api/admin/bookings/{b3}/cancel/')
+        self.assertEqual(c1.status_code, 200)
+        self.car.refresh_from_db()
+        self.assertFalse(self.car.availability)
+        c2 = self.client.post(f'/api/admin/bookings/{b3}/cancel/')
+        self.assertEqual(c2.status_code, 400)
+        self.assertEqual(c2.data['detail'], 'Booking is already cancelled.')

@@ -186,16 +186,20 @@ class Booking(models.Model):
         self.save()
 
     def cancel(self):
+        was_confirmed = (self.booking_status == 'confirmed')
         self.booking_status = 'cancelled'
-        self.car.mark_available()
         self.save()
+        if was_confirmed and not self.car.active_booking(exclude_booking=self):
+            self.car.mark_available()
 
     def complete(self):
         """Car ফেরত দিলে return_time record করা হয়।"""
+        was_confirmed = (self.booking_status == 'confirmed')
         self.booking_status = 'completed'
         self.return_time = timezone.now()
-        self.car.mark_available()
         self.save()
+        if was_confirmed and not self.car.active_booking(exclude_booking=self):
+            self.car.mark_available()
 
 
 # ─────────────────────────────────────────────────────────────
