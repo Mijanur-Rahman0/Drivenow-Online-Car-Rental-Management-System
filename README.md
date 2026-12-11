@@ -153,22 +153,7 @@ npm run dev
 ```
 The client app will launch at `http://localhost:5173/`.
 
----
 
-## 🚀 Default Credentials
-
-### Administrator Account
-- **URL:** `http://localhost:5173/admin/login`
-- **Email:** `admin@drivenow.com`
-- **Password:** `adminpassword123`
-
-### Alternative Admin (Team Member)
-- **Email:** `nafisa@gmail.com`
-- **Password:** `nafisapassword123`
-
-*(Regular users can register new accounts directly from the `/register` page).*
-
----
 
 ## 🔗 API Endpoints Overview
 
